@@ -174,10 +174,10 @@ router.post("/entries/:id/validate", allow("RC", "ADM", "CD", "RJ"), (req, res) 
   const t = entryTotals(e);
   if (e.status !== "validated" && !t.balanced) return res.status(400).json({ error: `Écriture non équilibrée : Débit ${t.debit} ≠ Crédit ${t.credit}` });
   const C = require("../circuits");
-  if (e.status === "validated") { if (!["RC", "ADM", "CD"].includes(req.user.role)) return res.status(403).json({ error: "Dévalidation réservée au comptable, au CD et à l'administrateur." }); C.resetApprovals(e); }
+  if (e.status === "validated") { if (!require("../rbac").hasRole(req.user, "RC", "ADM", "CD")) return res.status(403).json({ error: "Dévalidation réservée au comptable, au CD et à l'administrateur." }); C.resetApprovals(e); }
   else {
     // Circuit « Comptabilité - Écriture / pièce » ; sans circuit : comptable, CD, administrateur comme avant.
-    if (!C.circuitRoles(req, "accounting_entry").length && !["RC", "ADM", "CD"].includes(req.user.role)) return res.status(403).json({ error: "Validation réservée au comptable, au CD et à l'administrateur." });
+    if (!C.circuitRoles(req, "accounting_entry").length && !require("../rbac").hasRole(req.user, "RC", "ADM", "CD")) return res.status(403).json({ error: "Validation réservée au comptable, au CD et à l'administrateur." });
     const ap = C.approveStep(req, e, "accounting_entry", "Écriture " + (e.piece || e.label || ""));
     if (ap.error) return res.status(ap.status).json({ error: ap.error });
     if (!ap.done) { save(); audit(req.user, "APPROVED", "AcctEntry", e.id, { step: req.user.role, next: ap.next });

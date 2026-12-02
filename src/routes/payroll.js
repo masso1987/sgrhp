@@ -121,7 +121,7 @@ function rubsOf(req) { const list = mine(db.payRubriques, req); const reg = req 
 
 function canRunPayroll(req) { return hasPayPerm(req, "payroll.run"); }
 function hasPayPerm(req, perm) {
-  if (req.user.role === "ADM" || req.user.role === "RP") return true;
+  if (require("../rbac").hasRole(req.user, "ADM", "RP")) return true;
   const u = db.users.find(x => x.id === req.user.id);
   return (((u && u.permissions) || []).includes(perm));
 }
@@ -1365,7 +1365,7 @@ function sheetOut(sheet, req){
   return out;
 }
 function findSheet(req, sid){ return mine(db.payElementSheets, req).find(s=>s.id===sid); }
-function canSignBAP(req){ return ["CD","ADM","RJ"].includes(req.user.role); } // Bon à payer : CD, ADM (audit) ou RJ
+function canSignBAP(req){ return require("../rbac").hasRole(req.user, "CD","ADM","RJ"); } // Bon à payer : CD, ADM (audit) ou RJ
 
 
 /* =================================================================== *
@@ -1533,7 +1533,7 @@ router.post("/bordereaux/:id/reopen", allow("GPF","ADM","CD"), (req,res)=>{
   if(_computed){
     // Après calcul de la paie, la réouverture n'est ouverte qu'à l'ADM / CD (dérogation tracée).
     // Le GPF passe par un bordereau complémentaire (régularisation).
-    if(!["ADM","CD"].includes(req.user.role))
+    if(!require("../rbac").hasRole(req.user, "ADM","CD"))
       return res.status(409).json({error:"La paie de cette période a déjà été calculée. Créez un « bordereau complémentaire » pour ajouter ou corriger des éléments (il recalculera les bulletins concernés)."});
   }
   s.status="BROUILLON"; s.control=null;
@@ -1891,7 +1891,7 @@ router.post("/acomptes", allow("RP","ADM","GPF","CD"), (req,res)=>{
   // 2) Règle du tiers : l'acompte ne doit pas dépasser 1/3 du net (sauf approbation CD/ADM ou passage en prêt)
   const net=netEstimate(e, period, req);
   const maxThird=Math.floor(net/3);
-  const isMgr=["CD","ADM"].includes(req.user.role);
+  const isMgr=require("../rbac").hasRole(req.user, "CD","ADM");
   let overThird=false;
   if(net>0 && amount>maxThird){
     if(b.approveOverThird===true && isMgr){ overThird=true; }
@@ -1923,7 +1923,7 @@ router.put("/acomptes/:id", allow("RP","ADM","GPF","CD"), (req,res)=>{
   if(b.amount!=null){
     const amount=Math.round(Number(b.amount)||0);
     if(!(amount>0)) return res.status(400).json({error:"Montant invalide"});
-    const net=netEstimate(e, a.period, req); const maxThird=Math.floor(net/3); const isMgr=["CD","ADM"].includes(req.user.role);
+    const net=netEstimate(e, a.period, req); const maxThird=Math.floor(net/3); const isMgr=require("../rbac").hasRole(req.user, "CD","ADM");
     if(net>0 && amount>maxThird){
       if(b.approveOverThird===true && isMgr){ a.overThird=true; a.overThirdApprovedBy=req.user.id; a.overThirdApprovedByName=req.user.fullName||""; }
       else return res.status(409).json({ reason:"OVER_THIRD", maxThird, net, amount, canApprove:isMgr,
@@ -3128,7 +3128,7 @@ router.get("/runs/:id/cotisations", allow("RP", "ADM", "CD", "RJ", "GPF", "UI"),
 // Edit an individual payslip: override specific rubrique AMOUNTS by hand (formula/base
 // stay locked). Re-totals without re-running the engine. Adjusts cumuls if the run is closed.
 router.put("/payslips/:id/lines", allow("RP", "ADM", "GPF", "CD", "RJ", "UI"), (req, res) => {
-  if (req.user.role !== "ADM") {
+  if (!require("../rbac").hasRole(req.user, "ADM")) {
     const _u = db.users.find(x => x.id === req.user.id);
     if (!(((_u && _u.permissions) || []).includes("payroll.edit")))
       return res.status(403).json({ error: "Correction de paie non autorisée - demandez le droit à l'administrateur" });

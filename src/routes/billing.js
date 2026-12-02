@@ -229,12 +229,12 @@ router.post("/sheets/:id/validate", allow("ADM", "CD", "RJ", "GPF", "RC"), (req,
   if (!s) return res.status(404).json({ error: "Fiche introuvable" });
   const C = require("../circuits");
   if (s.status === "validated") {
-    if (!["ADM", "CD"].includes(req.user.role)) return res.status(403).json({ error: "Seuls l'administrateur et le CD peuvent dévalider une annexe." });
+    if (!require("../rbac").hasRole(req.user, "ADM", "CD")) return res.status(403).json({ error: "Seuls l'administrateur et le CD peuvent dévalider une annexe." });
     C.resetApprovals(s); s.status = "draft"; save();
     audit(req.user, "VALIDATED", "BillingSheet", s.id, { status: s.status }); return res.json({ ok: true, status: s.status });
   }
   // Circuit « Facturation - Annexe mensuelle » de la société ; sans circuit : ADM / CD comme avant.
-  if (!C.circuitRoles(req, "billing_sheet").length && !["ADM", "CD"].includes(req.user.role)) return res.status(403).json({ error: "Validation réservée à l'administrateur et au CD." });
+  if (!C.circuitRoles(req, "billing_sheet").length && !require("../rbac").hasRole(req.user, "ADM", "CD")) return res.status(403).json({ error: "Validation réservée à l'administrateur et au CD." });
   const ap = C.approveStep(req, s, "billing_sheet", "Annexe de facturation " + (s.period || ""));
   if (ap.error) return res.status(ap.status).json({ error: ap.error });
   if (!ap.done) { save(); audit(req.user, "APPROVED", "BillingSheet", s.id, { step: req.user.role, next: ap.next });
@@ -986,7 +986,7 @@ router.post("/invoices", allow("ADM","CD","RJ","GPF"), (req, res) => {
   let number;
   if (b.number && String(b.number).trim()) {
     // Numéro saisi (reprise de factures existantes) : réservé à l'administrateur et au CD, unique.
-    if (!["ADM", "CD"].includes(req.user.role)) return res.status(403).json({ error: "Seuls l'administrateur et le CD peuvent fixer le numéro." });
+    if (!require("../rbac").hasRole(req.user, "ADM", "CD")) return res.status(403).json({ error: "Seuls l'administrateur et le CD peuvent fixer le numéro." });
     number = String(b.number).trim().slice(0, 60);
     if (mine(db.billingInvoices, req).some(x => x.number === number)) return res.status(409).json({ error: "Ce numéro existe déjà : " + number });
   } else number = docType === "proforma" ? _nextInvoiceNumber(req, contract, period, billCfg(req).proformaFormat || PROFORMA_DEFAULT) : _nextInvoiceNumber(req, contract, period);
@@ -1011,7 +1011,7 @@ router.put("/invoices/:id", allow("ADM","CD","RJ","GPF"), (req, res) => {
   if (req.body.tvaExonere !== undefined) inv.tvaExonere = !!req.body.tvaExonere;
   if (req.body.tvaWithheld !== undefined) inv.tvaWithheld = !!req.body.tvaWithheld;
   if (req.body.number !== undefined && String(req.body.number).trim() && String(req.body.number).trim() !== inv.number) {
-    if (!["ADM", "CD"].includes(req.user.role)) return res.status(403).json({ error: "Seuls l'administrateur et le CD peuvent changer le numéro." });
+    if (!require("../rbac").hasRole(req.user, "ADM", "CD")) return res.status(403).json({ error: "Seuls l'administrateur et le CD peuvent changer le numéro." });
     const nn = String(req.body.number).trim().slice(0, 60);
     if (mine(db.billingInvoices, req).some(x => x.id !== inv.id && x.number === nn)) return res.status(409).json({ error: "Ce numéro existe déjà : " + nn });
     inv.number = nn;
@@ -1042,7 +1042,7 @@ router.post("/invoices/:id/validate", allow("ADM", "CD", "RJ", "GPF", "RC"), (re
   if (inv.docType === "proforma") return res.status(409).json({ error: "Une proforma ne se valide pas et n'entre pas en comptabilité : convertissez-la d'abord en facture." });
   if (inv.status === "validated") {
     // Réouverture d'une facture validée = correction contrôlée (motif requis) - on capture l'état avant.
-    if (!["ADM", "CD"].includes(req.user.role)) return res.status(403).json({ error: "Seuls l'administrateur et le CD peuvent rouvrir une facture validée." });
+    if (!require("../rbac").hasRole(req.user, "ADM", "CD")) return res.status(403).json({ error: "Seuls l'administrateur et le CD peuvent rouvrir une facture validée." });
     const motif = (req.body && req.body.motif || "").trim();
     if (!motif) return res.status(400).json({ error: "Motif de correction obligatoire pour rouvrir une facture validée." });
     require("../circuits").resetApprovals(inv);
@@ -1054,7 +1054,7 @@ router.post("/invoices/:id/validate", allow("ADM", "CD", "RJ", "GPF", "RC"), (re
   }
   // Circuit « Facturation - Facture » de la société ; sans circuit : ADM / CD comme avant.
   const C = require("../circuits");
-  if (!C.circuitRoles(req, "invoice").length && !["ADM", "CD"].includes(req.user.role)) return res.status(403).json({ error: "Validation réservée à l'administrateur et au CD." });
+  if (!C.circuitRoles(req, "invoice").length && !require("../rbac").hasRole(req.user, "ADM", "CD")) return res.status(403).json({ error: "Validation réservée à l'administrateur et au CD." });
   const ap = C.approveStep(req, inv, "invoice", "Facture " + (inv.number || ""));
   if (ap.error) return res.status(ap.status).json({ error: ap.error });
   if (!ap.done) { save(); audit(req.user, "APPROVED", "BillingInvoice", inv.id, { step: req.user.role, next: ap.next });
@@ -1100,7 +1100,7 @@ router.post("/invoices/:id/confirm-receipt", allow("ADM", "CD", "RJ"), (req, res
 router.delete("/invoices/:id", allow("ADM","CD","RJ"), (req, res) => {
   const inv = invOf(req, req.params.id); if (!inv) return res.status(404).json({ error: "Facture introuvable" });
   // Une facture déjà COMPTABILISÉE ne peut être supprimée (elle a une écriture comptable) - sauf forçage explicite (ADM).
-  if (inv.accounting === "posted" && !(req.query.force === "1" && req.user.role === "ADM"))
+  if (inv.accounting === "posted" && !(req.query.force === "1" && require("../rbac").hasRole(req.user, "ADM")))
     return res.status(409).json({ error: `Facture « ${inv.number} » déjà comptabilisée - suppression interdite. Contre-passez l'écriture en comptabilité, ou forcez (ADM).`, requiresConfirmation: true, posted: true });
   db.billingInvoices.splice(db.billingInvoices.indexOf(inv), 1); save();
   audit(req.user, "DELETED", "BillingInvoice", inv.id, { number: inv.number, wasPosted: inv.accounting === "posted" });

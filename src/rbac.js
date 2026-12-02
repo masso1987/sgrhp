@@ -14,4 +14,6 @@ const ROLE_MODULE = { RC: "accounting", RP: "payroll", RS: "stock", RQ: "quality
 function rolesOf(u) { return [u && u.role].concat((u && Array.isArray(u.extraRoles)) ? u.extraRoles : []).filter(Boolean); }
 function isAdminUser(u) { const r = rolesOf(u); return r.includes("ADM") || r.includes("SADM"); }
 function hasModule(u, key) { return ((u && u.modules) || []).includes(key) || rolesOf(u).some(r => ROLE_MODULE[r] === key); }
-module.exports = { allow, ROLE_MODULE, rolesOf, isAdminUser, hasModule };
+/** Vrai si l'utilisateur détient l'un des rôles (rôle principal ou rôle supplémentaire). */
+function hasRole(u, ...roles) { const r = rolesOf(u); return roles.some(x => r.includes(x)); }
+module.exports = { allow, ROLE_MODULE, rolesOf, isAdminUser, hasModule, hasRole };

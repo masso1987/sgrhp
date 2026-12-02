@@ -451,7 +451,7 @@ function requestOut(req, rq) {
   return Object.assign({}, rq, { statusLabel: REQ_STATUS[rq.status], project: projName(req, rq.projectId), warehouse: whName(req, rq.warehouseId),
     lines: rq.lines.map(l => Object.assign({}, l, { material: matName(req, l.materialId), unit: (findMine("btpMaterials", req, l.materialId) || {}).unit || "", delivered: del[l.materialId] || 0 })) });
 }
-const canSeeAll = (req) => ["ADM", "CD", "RJ", "RS"].includes(req.user.role);
+const canSeeAll = (req) => require("../rbac").hasRole(req.user, "ADM", "CD", "RJ", "RS");
 router.get("/requests", allow(...READ), (req, res) => {
   let list = mine(col("btpRequests"), req);
   if (!canSeeAll(req)) list = list.filter(r => r.createdBy === req.user.id);

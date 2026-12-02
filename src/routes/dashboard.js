@@ -73,7 +73,7 @@ router.get("/", allow("GPF", "CD", "RJ", "UI", "ADM"), (req, res) => {
     warnings: pending.filter(d => d.slaState === "WARNING").length,
     breaches: pending.filter(d => d.slaState === "BREACH").length,
     generated: mine(db.documents, req).filter(d => d.status === "GENERATED").length,
-    myQueue: ["CD", "RJ"].includes(req.user.role)
+    myQueue: require("../rbac").hasRole(req.user, "CD", "RJ")
       ? pending.filter(d => d.currentStage === req.user.role).length : null,
     myRejected: req.user.role === "GPF"
       ? docs.filter(d => d.createdById === req.user.id && d.status === "DRAFT" &&

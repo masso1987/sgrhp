@@ -34,8 +34,9 @@ function approveStep(req, obj, key, label) {
   obj.approvals = Array.isArray(obj.approvals) ? obj.approvals : [];
   const expected = roles[obj.approvals.length];
   if (!expected) return { done: true, roles };
-  const role = req.user.role;
-  if (role !== expected && role !== "ADM")
+  const held = require("./rbac").rolesOf(req.user);
+  const role = held.includes(expected) ? expected : req.user.role;
+  if (role !== expected && !held.includes("ADM"))
     return { status: 403, error: `Étape en attente : ${roleLabel(expected)} (${expected}). Circuit : ${roles.join(" → ")}.` };
   obj.approvals.push({ role: expected, byRole: role, by: req.user.fullName || req.user.email || req.user.id, at: new Date().toISOString() });
   if (obj.approvals.length < roles.length) {

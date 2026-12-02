@@ -28,7 +28,7 @@ const RW = ["ADM", "CD", "RJ", "RQ"];            // qualité : ADM/CD/RJ écrive
 const RO = ["ADM", "CD", "RJ", "RQ", "GPF", "UI"];
 const uName = (uid) => { const u = (db.users || []).find(x => x.id === uid); return u ? u.fullName : ""; };
 const dbUser = (req) => (db.users || []).find(u => u.id === req.user.id) || {};
-const isManager = (req) => req.user.role === "ADM" || req.user.role === "SADM" || !!dbUser(req).smqManager;
+const isManager = (req) => require("../rbac").hasRole(req.user, "ADM", "SADM") || !!dbUser(req).smqManager;
 function procAccess(req, processId) {
   if (isManager(req)) return true;
   if (!processId) return false;
@@ -960,7 +960,7 @@ router.get("/satisfaction-summary", allow(...RO), (req, res) => {
 router.get("/claims", allow(...RO), (req, res) => {
   seedSMQ(req.user.tenantId || "t1");
   let rows = mine(db.smqClaims, req).slice();
-  if (!isManager(req) && !RW.includes(req.user.role)) {
+  if (!isManager(req) && !require("../rbac").hasRole(req.user, ...RW)) {
     const myPids = myProcessIds(req);
     rows = rows.filter(r => (r.piloteUserId && r.piloteUserId === req.user.id) || (r.processId && myPids.includes(r.processId)));
   }
@@ -978,7 +978,7 @@ function claimRef(req) {
 const CLAIM_FIELDS = ["clientName", "contactId", "date", "objet", "description", "gravite", "canal", "statut", "reponse", "closedAt", "processId", "piloteUserId", "piloteName", "traitement", "assignedAt"];
 // Peut agir sur une réclamation : responsable SMQ, ou pilote/co-pilote du processus assigné, ou destinataire direct.
 function claimCanAct(req, c) {
-  if (isManager(req) || RW.includes(req.user.role)) return true;
+  if (isManager(req) || require("../rbac").hasRole(req.user, ...RW)) return true;
   if (c.piloteUserId && c.piloteUserId === req.user.id) return true;
   if (c.processId && procAccess(req, c.processId)) return true;
   return false;
@@ -1532,7 +1532,7 @@ router.get("/documents/:id/file", allow(...RO), (req, res) => {
 });
 /* ---- Contexte de gouvernance pour l'utilisateur courant ---- */
 router.get("/users", allow(...RO), (req, res) => {
-  if (!isManager(req) && !RW.includes(req.user.role)) return res.status(403).json({ error: "Réservé au responsable SMQ ou à l'administrateur." });
+  if (!isManager(req) && !require("../rbac").hasRole(req.user, ...RW)) return res.status(403).json({ error: "Réservé au responsable SMQ ou à l'administrateur." });
   res.json((db.users || []).filter(u => (u.tenantId || "t1") === (req.user.tenantId || "t1") && u.role !== "SADM")
     .map(u => ({ id: u.id, fullName: u.fullName, role: u.role, smqManager: !!u.smqManager, active: u.active })));
 });
