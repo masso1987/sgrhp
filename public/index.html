@@ -11706,17 +11706,13 @@ async function acctBalanceView() {
   const prevYE = _prevDay(start);
   const cf = window._acctCF || "", ct = window._acctCT || "", jf = window._acctJF || "", jt = window._acctJT || "";
   const flt = () => { const p = []; if (cf) p.push("compteFrom=" + encodeURIComponent(cf)); if (ct) p.push("compteTo=" + encodeURIComponent(ct)); if (jf) p.push("journalFrom=" + encodeURIComponent(jf)); if (jt) p.push("journalTo=" + encodeURIComponent(jt)); return p; };
-  const openQ = "?" + ["to=" + encodeURIComponent(prevYE)].concat(flt()).join("&");
-  const perQ = "?" + ["from=" + encodeURIComponent(start), "to=" + encodeURIComponent(end)].concat(flt()).join("&");
-  const [openBal, perBal, lbl] = await Promise.all([
-    api("/accounting/balance" + openQ).catch(() => ({ rows: [] })),
-    api("/accounting/balance" + perQ).catch(() => ({ rows: [] })),
-    _balLabels()
-  ]);
-  const model = _balBuildModel(openBal.rows || [], perBal.rows || [], lbl);
-  window._balSageModel = { model, etat, prevYE, start, end };
-  const body = model.list.length ? (etat === "6col" ? _balRender6(model, prevYE) : _balRenderBase(model)) : '<div style="color:var(--muted);padding:14px">Aucune écriture pour ce filtre.</div>';
-  let td = 0, tc = 0; model.list.forEach(a => { td += a.openD + a.movD; tc += a.openC + a.movC; });
+  const _bq = _acctBalanceParams(); _bq.delete("etat");
+  const sm = await api("/accounting/balance-sage?" + _bq.toString()).catch(() => ({ rows: [], totals: [], period: {}, count: 0 }));
+  window._balSageModel = { m: sm, etat };
+  const model = { list: { length: sm.count || 0 } };
+  const body = (sm.rows || []).length ? _balRenderSage(sm, etat) : '<div style="color:var(--muted);padding:14px">Aucune écriture pour ce filtre.</div>';
+  const _T = (sm.totals || [])[2] || { oD: 0, oC: 0, mD: 0, mC: 0 };
+  const td = _T.oD + _T.mD, tc = _T.oC + _T.mC;
   const balanced = Math.round(td) === Math.round(tc);
   view.innerHTML = `<button class="btn ghost sm" onclick="go('acct')">← Comptabilité</button>
     <style>.balsage table{width:100%;border-collapse:collapse;font-size:12.5px}.balsage th,.balsage td{border:1px solid var(--border);padding:4px 7px}.balsage td.r,.balsage th.r{text-align:right}.balsage th.grp{text-align:center}.balsage tr.tot{font-weight:600;background:var(--grid-head)}.balsage tr.grand{font-weight:700;background:var(--grid-head2)}.balsage thead th{background:var(--grid-head)}</style>
@@ -11779,20 +11775,11 @@ function _prevDay(d){ const x=new Date(d+"T00:00:00"); x.setDate(x.getDate()-1);
 async function _balLabels(){ if(window._balAccLbl) return window._balAccLbl; const m={}; try{ (await api("/accounting/accounts")||[]).forEach(a=>{ m[String(a.number)]=a.label||""; }); }catch(e){} window._balAccLbl=m; return m; }
 async function acctBalanceSagePrint(){
   const etat=window._balEtat||"base";
-  const {start,end}=await _balExercise();
-  const prevYE=_prevDay(start);
-  const _cf=window._acctCF||"",_ct=window._acctCT||"",_jf=window._acctJF||"",_jt=window._acctJT||"";
-  const _ff=()=>{ let p=""; if(_cf)p+="&compteFrom="+encodeURIComponent(_cf); if(_ct)p+="&compteTo="+encodeURIComponent(_ct); if(_jf)p+="&journalFrom="+encodeURIComponent(_jf); if(_jt)p+="&journalTo="+encodeURIComponent(_jt); return p; };
-  // Ouverture (mouvements <= veille du début) + période (début..fin)
-  const [openBal, perBal, lbl] = await Promise.all([
-    api("/accounting/balance?to="+encodeURIComponent(prevYE)+_ff()).catch(()=>({rows:[]})),
-    api("/accounting/balance?from="+encodeURIComponent(start)+"&to="+encodeURIComponent(end)+_ff()).catch(()=>({rows:[]})),
-    _balLabels()
-  ]);
-  const model=_balBuildModel(openBal.rows||[], perBal.rows||[], lbl);
-  const body = etat==="6col" ? _balRender6(model, prevYE) : _balRenderBase(model);
-  const frFR=d=>{ try{ return new Date(d+"T00:00:00").toLocaleDateString("fr-FR"); }catch(e){ return d; } };
-  acctPrintWindow("Balance des comptes", body, { subtitle:"Complète", from:frFR(start), to:frFR(end) });
+  const _bq=_acctBalanceParams(); _bq.delete("etat");
+  const sm=await api("/accounting/balance-sage?"+_bq.toString()).catch(()=>({rows:[],totals:[],period:{}}));
+  const P=sm.period||{};
+  const frFR=d=>{ try{ return d?new Date(d+"T00:00:00").toLocaleDateString("fr-FR"):""; }catch(e){ return d; } };
+  acctPrintWindow("Balance des comptes", _balRenderSage(sm, etat), { subtitle:"Complète", from:frFR(P.start), to:frFR(P.end) });
 }
 // Construit le modèle fusionné ouverture+période, trié, avec sous-totaux 2 chiffres + classe, et totaux bilan/gestion/balance.
 function _balBuildModel(openRows, perRows, lbl){
@@ -11809,7 +11796,22 @@ function _balBuildModel(openRows, perRows, lbl){
 function _balAccum(){ return {openD:0,openC:0,movD:0,movC:0,soldeD:0,soldeC:0}; }
 function _balAdd(t,a){ t.openD+=a.openD; t.openC+=a.openC; t.movD+=a.movD; t.movC+=a.movC; t.soldeD+=a.soldeD; t.soldeC+=a.soldeC; }
 function _balSoldeSplit(t){ const net=(t.openD+t.movD)-(t.openC+t.movC); return {d:net>0?net:0,c:net<0?-net:0}; }
-const _SN=n=>{ n=Math.round(Number(n)||0); return n?Math.abs(n).toLocaleString("fr-FR"):""; };
+// Montant signé (les contre-passations gardent leur « - »), vide si nul.
+const _SN=n=>{ n=Math.round(Number(n)||0); return n?n.toLocaleString("fr-FR"):""; };
+/* Balance façon Sage rendue depuis le modèle serveur (balance des comptes ou des tiers) :
+   lignes détail, sous-totaux de chaque compte de regroupement, totaux. */
+function _balRenderSage(m, etat){
+  const six=etat==="6col"; const P=m.period||{};
+  const fr=d=>{ try{ return d?new Date(d+"T00:00:00").toLocaleDateString("fr-FR"):""; }catch(e){ return d||""; } };
+  const cells=r=> six ? [r.oD,r.oC,r.mD,r.mC,r.sD,r.sC] : [r.oD+r.mD, r.oC+r.mC, r.sD, r.sC];
+  const tds=r=>cells(r).map(v=>'<td class="r">'+_SN(v)+'</td>').join("");
+  const body=(m.rows||[]).map(r=>'<tr'+(r.type==="detail"?'':' class="tot"')+'><td>'+esc(r.account||"")+'</td><td>'+esc(r.label||"")+'</td>'+tds(r)+'</tr>').join("")
+    +(m.totals||[]).map(t=>'<tr class="tot grand"><td colspan="2">'+esc(t.label)+'</td>'+tds(t)+'</tr>').join("");
+  const dc='<th class="r">Débit</th><th class="r">Crédit</th>';
+  const head= six ? '<tr><th rowspan="2">Numéro de<br>compte</th><th rowspan="2">Intitulé des comptes</th><th colspan="2" class="grp">Mouvements au '+esc(fr(P.prevYE))+'</th><th colspan="2" class="grp">Mouvements</th><th colspan="2" class="grp">Soldes cumulés</th></tr><tr>'+dc+dc+dc+'</tr>'
+    : '<tr><th rowspan="2">Numéro de<br>compte</th><th rowspan="2">Intitulé des comptes</th><th colspan="2" class="grp">Mouvements</th><th colspan="2" class="grp">Soldes</th></tr><tr>'+dc+dc+'</tr>';
+  return '<table><thead>'+head+'</thead><tbody>'+body+'</tbody></table>';
+}
 /* Solde façon Sage : montant absolu + nature (D débiteur / C créditeur), jamais de signe négatif. */
 const fSolde=n=>{ n=Math.round(Number(n)||0); return n?fCFA(Math.abs(n))+(n>0?' D':' C'):'0'; };
 // Solde côté TIERS : pas de « D » (débiteur = cas normal d'un client). On ne marque que le créditeur « C ».
@@ -11885,6 +11887,8 @@ function acctBalancePDF(){ acctPDF("/accounting/balance/pdf?"+_acctBalanceParams
 function acctBalanceXLSX(){ const p=_acctBalanceParams(); p.set("format","xlsx"); acctPDF("/accounting/balance/pdf?"+p.toString(),"Balance"+((window._balEtat==='6col')?"_6col":"")+".xlsx"); }
 function _acctLedgerParams(){ const d=window._glPrint||{}; const p=new URLSearchParams(); p.set("account",d.account||""); if(window._acctFrom)p.set("from",window._acctFrom); if(window._acctTo)p.set("to",window._acctTo); if(window._glJF)p.set("journalFrom",window._glJF); if(window._glJT)p.set("journalTo",window._glJT); return p; }
 function acctLedgerPDF(){ const d=window._glPrint||{}; acctPDF("/accounting/ledger/pdf?"+_acctLedgerParams().toString(),"Grand-livre_"+(d.account||"")+".pdf"); }
+// Grand-livre complet (tous les comptes) au format Sage : même période et mêmes journaux que l'écran.
+function acctLedgerFull(fmt){ const p=_acctLedgerParams(); p.delete("account"); if(fmt==="xlsx")p.set("format","xlsx"); acctPDF("/accounting/ledger/pdf?"+p.toString(),"Grand-livre_complet."+(fmt==="xlsx"?"xlsx":"pdf")); }
 function acctLedgerXLSX(){ const d=window._glPrint||{}; const p=_acctLedgerParams(); p.set("format","xlsx"); acctPDF("/accounting/ledger/pdf?"+p.toString(),"Grand-livre_"+(d.account||"")+".xlsx"); }
 function _acctJournalParams(){ const d=window._jrPrint||{}; const p=new URLSearchParams(); if(window._acctFrom)p.set("from",window._acctFrom); if(window._acctTo)p.set("to",window._acctTo); if(!window._acctFrom&&!window._acctTo&&d.period)p.set("period",d.period); if(window._jrCF)p.set("compteFrom",window._jrCF); if(window._jrCT)p.set("compteTo",window._jrCT); if(window._jrJF)p.set("journalFrom",window._jrJF); if(window._jrJT)p.set("journalTo",window._jrJT); return p; }
 function acctJournalPDF(){ acctPDF("/accounting/journal-report/pdf?"+_acctJournalParams().toString(),"Journal"+(window._jrJF||window._jrJT?("_"+(window._jrJF||'')+(window._jrJT||'')):'')+".pdf"); }
@@ -11892,12 +11896,13 @@ function acctJournalXLSX(){ const p=_acctJournalParams(); p.set("format","xlsx")
 function acctAgedPDF(){ const d=window._agedPrint||{}; acctPDF("/accounting/aged/pdf?kind="+(d.kind||"client"),"Balance_agee_"+(d.kind||"client")+".pdf"); }
 function acctAgedXLSX(){ const d=window._agedPrint||{}; acctPDF("/accounting/aged/pdf?format=xlsx&kind="+(d.kind||"client"),"Balance_agee_"+(d.kind||"client")+".xlsx"); }
 function acctBalanceCSV(){
-  const s=window._balSageModel; if(!s||!s.model||!s.model.list.length){ alert("Rien à exporter."); return; }
-  const m=s.model, SN=n=>Math.round(Number(n)||0); let mx;
+  const s=window._balSageModel; if(!s||!s.m||!(s.m.rows||[]).length){ alert("Rien à exporter."); return; }
+  const m=s.m; let mx;
+  const all=(m.rows||[]).concat((m.totals||[]).map(t=>Object.assign({account:""},t)));
   if(s.etat==="6col"){ mx=[["Compte","Intitulé","Mouv N-1 Débit","Mouv N-1 Crédit","Mouvements Débit","Mouvements Crédit","Solde Débit","Solde Crédit"]];
-    m.list.forEach(a=>{ const net=a.cumD-a.cumC; mx.push([a.account,a.label||"",SN(a.openD),SN(a.openC),SN(a.movD),SN(a.movC),net>0?SN(net):0,net<0?SN(-net):0]); }); }
+    all.forEach(a=>mx.push([a.account,a.label||"",a.oD,a.oC,a.mD,a.mC,a.sD,a.sC])); }
   else { mx=[["Compte","Intitulé","Mouvements Débit","Mouvements Crédit","Solde Débit","Solde Crédit"]];
-    m.list.forEach(a=>{ const d=a.openD+a.movD,c=a.openC+a.movC,net=d-c; mx.push([a.account,a.label||"",SN(d),SN(c),net>0?SN(net):0,net<0?SN(-net):0]); }); }
+    all.forEach(a=>mx.push([a.account,a.label||"",a.oD+a.mD,a.oC+a.mC,a.sD,a.sC])); }
   _acctCSV("Balance.csv", mx);
 }
 function acctLedgerCSV(){
@@ -11961,12 +11966,12 @@ async function acctLedgerRender(){
   const d=await api(_qs).catch(()=>({rows:[]}));
   window._glPrint=d;
   const _op=Number(d.opening||0);
-  const _openRow=(window._acctFrom&&_op!==0)?`<tr style="background:#fff;font-weight:600"><td>${esc(window._acctFrom)}</td><td>-</td><td><code>RAN</code></td><td>Report à nouveau (solde d'ouverture)</td><td class="r">${_op>0?fCFA(_op):'-'}</td><td class="r">${_op<0?fCFA(-_op):'-'}</td><td class="r">${fSolde(_op)}</td></tr>`:'';
+  const _openRow=(window._acctFrom&&_op!==0)?`<tr style="background:#fff;font-weight:600"><td>${esc(window._acctFrom)}</td><td>-</td><td><code>RAN</code></td><td>Report à nouveau (solde d'ouverture)</td><td></td><td class="r">${_op>0?fCFA(_op):'-'}</td><td class="r">${_op<0?fCFA(-_op):'-'}</td><td class="r">${_SN(_op)||'0'}</td></tr>`:'';
   document.getElementById("glRows").innerHTML=`
-    <div class="d2-grid"><table><thead><tr><th>Date</th><th>Jrnl</th><th>Pièce</th><th>Libellé</th><th class="r">Débit</th><th class="r">Crédit</th><th class="r">Solde progressif</th></tr></thead><tbody>
-    ${_openRow}${d.rows.length? d.rows.map(r=>`<tr><td>${esc(r.date||"")}</td><td>${esc(r.journal)}</td><td><code>${esc(r.piece)}</code></td><td>${esc(r.label)}</td><td class="r">${fCFA(r.debit)}</td><td class="r">${fCFA(r.credit)}</td><td class="r">${fSolde(r.solde)}</td></tr>`).join("") : '<tr><td colspan="7" style="color:var(--muted)">Aucun mouvement.</td></tr>'}
-    <tr style="font-weight:700;background:var(--grid-head2);border-top:2px solid #94a3b8"><td colspan="4">SOLDE À REPORTER</td><td class="r">${fCFA(d.totalDebit)}</td><td class="r">${fCFA(d.totalCredit)}</td><td class="r">${fSolde(d.solde)}</td></tr></tbody></table></div>
-    <div class="d2-status"><span><span class="k">Compte :</span> <b>${esc(d.account)} ${esc(d.label||"")}</b></span><span class="sp"></span><span><span class="k">Lignes :</span> <b>${d.rows.length}</b></span><span><span class="k">Débit :</span> <b>${fCFA(d.totalDebit)}</b></span><span><span class="k">Crédit :</span> <b>${fCFA(d.totalCredit)}</b></span><span><span class="k">Solde :</span> <b>${fSolde(d.solde)}</b></span><span style="flex:0 0 auto"><button class="btn ghost sm" onclick="acctLedgerCSV()">CSV</button> <button class="btn ghost sm" onclick="acctLedgerPDF()">PDF</button> <button class="btn ghost sm" onclick="acctLedgerXLSX()">Excel</button> <button class="btn ghost sm" onclick="acctLedgerPrint()">Imprimer</button></span></div>`;
+    <div class="d2-grid"><table><thead><tr><th>Date</th><th>C.j</th><th>N° pièce</th><th>Libellé écriture</th><th>Lettr.</th><th class="r">Mouvement débit</th><th class="r">Mouvement crédit</th><th class="r">Solde progressif</th></tr></thead><tbody>
+    ${_openRow}${d.rows.length? d.rows.map(r=>`<tr><td>${esc(r.date||"")}</td><td>${esc(r.journal)}</td><td><code>${esc(r.piece)}</code></td><td>${esc(r.label)}</td><td>${esc(r.lettre||"")}</td><td class="r">${_SN(r.debit)}</td><td class="r">${_SN(r.credit)}</td><td class="r">${_SN(r.solde)||'0'}</td></tr>`).join("") : '<tr><td colspan="8" style="color:var(--muted)">Aucun mouvement.</td></tr>'}
+    <tr style="font-weight:700;background:var(--grid-head2);border-top:2px solid #94a3b8"><td colspan="5">Total compte ${esc(d.account||"")}</td><td class="r">${_SN(d.totalDebit)}</td><td class="r">${_SN(d.totalCredit)}</td><td class="r">${_SN(d.solde)||'0'}</td></tr></tbody></table></div>
+    <div class="d2-status"><span><span class="k">Compte :</span> <b>${esc(d.account)} ${esc(d.label||"")}</b></span><span class="sp"></span><span><span class="k">Lignes :</span> <b>${d.rows.length}</b></span><span><span class="k">Débit :</span> <b>${fCFA(d.totalDebit)}</b></span><span><span class="k">Crédit :</span> <b>${fCFA(d.totalCredit)}</b></span><span><span class="k">Solde :</span> <b>${fSolde(d.solde)}</b></span><span style="flex:0 0 auto"><button class="btn ghost sm" onclick="acctLedgerCSV()">CSV</button> <button class="btn ghost sm" onclick="acctLedgerPDF()">PDF</button> <button class="btn ghost sm" onclick="acctLedgerXLSX()">Excel</button> <button class="btn ghost sm" onclick="acctLedgerPrint()">Imprimer</button> <button class="btn p sm" title="Tous les comptes, sur la période et les journaux choisis" onclick="acctLedgerFull('pdf')">Grand-livre complet PDF</button> <button class="btn ghost sm" onclick="acctLedgerFull('xlsx')">Grand-livre complet Excel</button></span></div>`;
 }
 async function acctJournalRender(){
   await acctLoadRefs();
@@ -12574,18 +12579,19 @@ async function acctTiersStatesView(){
 }
 async function acctTiersBalance(){
   const kind=window._ets.kind;
-  const rows=(await api("/accounting/third-parties-usage").catch(()=>[])).filter(r=>kind==='all'||r.kind===kind);
-  const box=document.getElementById("etsBox");
-  const sum=(k)=>rows.reduce((a,r)=>a+(r[k]||0),0);
-  box.innerHTML=`<div class="d2-grid"><table><thead><tr><th>Code</th><th>Nom</th><th class="r">Débit</th><th class="r">Crédit</th><th class="r">Solde</th><th></th></tr></thead><tbody>
-    ${rows.length?rows.map(r=>`<tr><td><code>${esc(r.code)}</code></td><td>${esc(r.name||'')}</td>
-      <td class="r">${fCFA(r.debit)}</td><td class="r">${fCFA(r.credit)}</td><td class="r"><b>${fSoldeTiers(r.solde)}</b></td>
-      <td><button class="btn ghost sm" onclick="acctTiersPrintReleve('${esc(r.code)}')">Relevé</button></td></tr>`).join("")
-      :'<tr><td colspan="6" style="color:var(--muted)">Aucun tiers.</td></tr>'}
-    <tr style="font-weight:700;background:var(--grid-head2);border-top:2px solid #94a3b8"><td colspan="2">TOTAUX</td><td class="r">${fCFA(sum('debit'))}</td><td class="r">${fCFA(sum('credit'))}</td>
-      <td class="r">${fSoldeTiers(sum('debit')-sum('credit'))}</td><td></td></tr></tbody></table></div>
-    <div class="d2-status"><span><span class="k">Tiers :</span> <b>${rows.length}</b></span><span class="sp"></span><span><span class="k">Débit :</span> <b>${fCFA(sum('debit'))}</b></span><span><span class="k">Crédit :</span> <b>${fCFA(sum('credit'))}</b></span><span><span class="k">Solde :</span> <b>${fSoldeTiers(sum('debit')-sum('credit'))}</b></span><span class="sp" style="flex:0"></span><button class="btn ghost sm" onclick="acctTiersBalanceCSV()">CSV</button> <button class="btn ghost sm" onclick="acctTiersBalancePDF()">PDF</button> <button class="btn ghost sm" onclick="acctTiersBalanceXLSX()">Excel</button> <button class="btn ghost sm" onclick="acctTiersPrintBalance()">Imprimer</button></div>`;
+  const f=window._etsFrom||"", t=window._etsTo||"";
+  const sm=await api("/accounting/tiers-balance?"+_acctTiersGLParams().toString()).catch(()=>({rows:[],totals:[],period:{},count:0}));
+  window._etsBalanceModel=sm;
+  const rows=(sm.rows||[]).map(r=>({code:r.account,name:r.label,kind:r.kind,debit:r.oD+r.mD,credit:r.oC+r.mC,solde:r.sD-r.sC}));
   window._etsBalance=rows;
+  const T=(sm.totals||[])[0]||{oD:0,oC:0,mD:0,mC:0,sD:0,sC:0};
+  const box=document.getElementById("etsBox");
+  box.innerHTML=`<div class="d2-filters top" style="margin-top:6px">
+      <div class="fld"><label>Du</label><input type="date" value="${f}" onchange="window._etsFrom=this.value;acctTiersBalance()"></div>
+      <div class="fld"><label>Au</label><input type="date" value="${t}" onchange="window._etsTo=this.value;acctTiersBalance()"></div></div>
+    <style>.balsage table{width:100%;border-collapse:collapse;font-size:12.5px}.balsage th,.balsage td{border:1px solid var(--border);padding:4px 7px}.balsage td.r,.balsage th.r{text-align:right}.balsage th.grp{text-align:center}.balsage tr.tot{font-weight:600;background:var(--grid-head)}.balsage tr.grand{font-weight:700;background:var(--grid-head2)}.balsage thead th{background:var(--grid-head)}</style>
+    <div class="d2-grid balsage" style="overflow:auto;max-height:62vh">${(sm.rows||[]).length?_balRenderSage(sm,"6col"):'<div style="color:var(--muted);padding:14px">Aucun tiers.</div>'}</div>
+    <div class="d2-status"><span><span class="k">Tiers :</span> <b>${rows.length}</b></span><span class="sp"></span><span><span class="k">Débit :</span> <b>${_SN(T.oD+T.mD)||0}</b></span><span><span class="k">Crédit :</span> <b>${_SN(T.oC+T.mC)||0}</b></span><span><span class="k">Solde :</span> <b>${fSoldeTiers(T.sD-T.sC)}</b></span><span class="sp" style="flex:0"></span><button class="btn ghost sm" onclick="acctTiersBalanceCSV()">CSV</button> <button class="btn ghost sm" onclick="acctTiersBalancePDF()">PDF</button> <button class="btn ghost sm" onclick="acctTiersBalanceXLSX()">Excel</button> <button class="btn ghost sm" onclick="acctTiersPrintBalance()">Imprimer</button></div>`;
 }
 async function acctTiersGL(){
   const kind=window._ets.kind;
@@ -12605,10 +12611,10 @@ async function acctTiersGL(){
     <div style="margin-top:4px;font-weight:600">Grand-livre des tiers (${d.count||0})</div>
     ${(d.groups||[]).map(g=>`<div style="margin-top:12px"><div style="font-weight:600">${esc(g.code)}${g.name?' - '+esc(g.name):''}
         <span class="tag gray">${esc(g.kind)}</span> <span style="float:right">Solde ${fSoldeTiers(g.solde)}</span></div>
-      <table style="margin-top:4px"><tr><th>Date</th><th>Jrnl</th><th>Pièce</th><th>Compte</th><th>Libellé</th><th class="r">Débit</th><th class="r">Crédit</th><th class="r">Solde</th></tr>
-      ${g.rows.map(r=>`<tr><td>${esc(r.date||'')}</td><td>${esc(r.journal)}</td><td><code>${esc(r.piece)}</code></td><td><code>${esc(r.account)}</code></td><td>${esc(r.label)}</td>
-        <td class="r">${fCFA(r.debit)}</td><td class="r">${fCFA(r.credit)}</td><td class="r">${fSoldeTiers(r.solde)}</td></tr>`).join("")}
-      <tr style="font-weight:600;border-top:1px solid #999"><td colspan="5">Total ${esc(g.code)}</td><td class="r">${fCFA(g.debit)}</td><td class="r">${fCFA(g.credit)}</td>
+      <table style="margin-top:4px"><tr><th>Date</th><th>C.j</th><th>N° pièce</th><th>Libellé écriture</th><th>Lettr.</th><th class="r">Mouvement débit</th><th class="r">Mouvement crédit</th><th class="r">Solde progressif</th></tr>
+      ${g.rows.map(r=>`<tr><td>${esc(r.date||'')}</td><td>${esc(r.journal)}</td><td><code>${esc(r.piece)}</code></td><td>${esc(r.label)}</td><td>${esc(r.lettre||'')}</td>
+        <td class="r">${_SN(r.debit)}</td><td class="r">${_SN(r.credit)}</td><td class="r">${fSoldeTiers(r.solde)}</td></tr>`).join("")}
+      <tr style="font-weight:600;border-top:1px solid #999"><td colspan="5">Total du tiers ${esc(g.code)}</td><td class="r">${fCFA(g.debit)}</td><td class="r">${fCFA(g.credit)}</td>
         <td class="r">${fSoldeTiers(g.solde)}</td></tr></table></div>`).join("") || '<div class="note" style="margin-top:8px">Aucun mouvement tiers.</div>'}`;
 }
 async function acctTiersReleveTab(){
@@ -12647,8 +12653,8 @@ function acctLegalCSV(){
 }
 function acctTiersGLCSV(){
   const d=window._etsGL||{groups:[]};
-  const m=[["Tiers","Nom","Date","Journal","Pièce","Compte","Libellé","Débit","Crédit","Solde"]];
-  (d.groups||[]).forEach(g=>{ (g.rows||[]).forEach(r=>m.push([g.code,g.name||"",r.date||"",r.journal||"",r.piece||"",r.account||"",r.label||"",Math.round(r.debit||0),Math.round(r.credit||0),Math.round(r.solde||0)])); m.push([g.code,"TOTAL "+g.code,"","","","","",Math.round(g.debit||0),Math.round(g.credit||0),Math.round(g.solde||0)]); });
+  const m=[["Tiers","Nom","Date","Journal","Pièce","Lettrage","Libellé","Débit","Crédit","Solde"]];
+  (d.groups||[]).forEach(g=>{ (g.rows||[]).forEach(r=>m.push([g.code,g.name||"",r.date||"",r.journal||"",r.piece||"",r.lettre||"",r.label||"",Math.round(r.debit||0),Math.round(r.credit||0),Math.round(r.solde||0)])); m.push([g.code,"TOTAL "+g.code,"","","","","",Math.round(g.debit||0),Math.round(g.credit||0),Math.round(g.solde||0)]); });
   _acctCSV("Grand-livre_tiers.csv", m);
 }
 function acctTiersReleveCSV(){
@@ -12745,34 +12751,30 @@ function acctPrintWindow(title, bodyHtml, opts){
   const d=ifr.contentWindow.document; d.open(); d.write(_pg); d.title=title; d.close();
   if(d.readyState==="complete") setTimeout(_print,250);
 }
-function acctTiersBalancePDF(){ const k=(window._ets&&window._ets.kind)||"all"; acctPDF("/accounting/tiers-balance/pdf?kind="+k,"Balance_tiers_"+k+".pdf"); }
-function acctTiersBalanceXLSX(){ const k=(window._ets&&window._ets.kind)||"all"; acctPDF("/accounting/tiers-balance/pdf?format=xlsx&kind="+k,"Balance_tiers_"+k+".xlsx"); }
+function acctTiersBalancePDF(){ const k=(window._ets&&window._ets.kind)||"all"; acctPDF("/accounting/tiers-balance/pdf?"+_acctTiersGLParams().toString(),"Balance_tiers_"+k+".pdf"); }
+function acctTiersBalanceXLSX(){ const k=(window._ets&&window._ets.kind)||"all"; const p=_acctTiersGLParams(); p.set("format","xlsx"); acctPDF("/accounting/tiers-balance/pdf?"+p.toString(),"Balance_tiers_"+k+".xlsx"); }
 function _acctTiersGLParams(){ const k=(window._ets&&window._ets.kind)||"all"; const p=new URLSearchParams(); p.set("kind",k); if(window._etsFrom)p.set("from",window._etsFrom); if(window._etsTo)p.set("to",window._etsTo); if(window._etsJF)p.set("journalFrom",window._etsJF); if(window._etsJT)p.set("journalTo",window._etsJT); return p; }
 function acctTiersGLPDF(){ const k=(window._ets&&window._ets.kind)||"all"; acctPDF("/accounting/tiers-gl/pdf?"+_acctTiersGLParams().toString(),"Grand-livre_tiers_"+k+".pdf"); }
 function acctTiersGLXLSX(){ const k=(window._ets&&window._ets.kind)||"all"; const p=_acctTiersGLParams(); p.set("format","xlsx"); acctPDF("/accounting/tiers-gl/pdf?"+p.toString(),"Grand-livre_tiers_"+k+".xlsx"); }
 function acctTiersRelevePDF(){ const d=window._etsReleve||{}; const tp=d.tp||""; const asOf=(window._ets&&window._ets.asOf)||""; if(!tp){ alert("Aucun tiers."); return; } acctPDF("/accounting/tiers-releve/pdf?tp="+encodeURIComponent(tp)+(asOf?("&asOf="+asOf):""),"Releve_"+tp+".pdf"); }
 function acctTiersReleveXLSX(){ const d=window._etsReleve||{}; const tp=d.tp||""; const asOf=(window._ets&&window._ets.asOf)||""; if(!tp){ alert("Aucun tiers."); return; } acctPDF("/accounting/tiers-releve/pdf?format=xlsx&tp="+encodeURIComponent(tp)+(asOf?("&asOf="+asOf):""),"Releve_"+tp+".xlsx"); }
 function acctTiersBalanceCSV(){
-  const rows=window._etsBalance||[];
-  const m=[["Code","Nom","Débit","Crédit","Solde"]];
-  rows.forEach(r=>m.push([r.code,r.name||"",Math.round(r.debit||0),Math.round(r.credit||0),Math.round(r.solde||0)]));
-  const sum=k=>rows.reduce((a,r)=>a+(r[k]||0),0);
-  m.push(["TOTAUX","",Math.round(sum("debit")),Math.round(sum("credit")),Math.round(sum("debit")-sum("credit"))]);
+  const sm=window._etsBalanceModel||{rows:[],totals:[]};
+  const m=[["Numéro de compte","Intitulé","Mouv N-1 Débit","Mouv N-1 Crédit","Mouvements Débit","Mouvements Crédit","Solde Débit","Solde Crédit"]];
+  (sm.rows||[]).concat(sm.totals||[]).forEach(r=>m.push([r.account||"",r.label||"",r.oD,r.oC,r.mD,r.mC,r.sD,r.sC]));
   _acctCSV("Balance_tiers.csv", m);
 }
 function acctTiersPrintBalance(){
-  const rows=window._etsBalance||[]; const kind=window._ets.kind;
-  const sum=(k)=>rows.reduce((a,r)=>a+(r[k]||0),0);
-  const body=`<table><tr><th>Code</th><th>Nom</th><th class="r">Débit</th><th class="r">Crédit</th><th class="r">Solde</th></tr>
-    ${rows.map(r=>`<tr><td>${esc(r.code)}</td><td>${esc(r.name||'')}</td><td class="r">${fCFA(r.debit)}</td><td class="r">${fCFA(r.credit)}</td><td class="r">${fSoldeTiers(r.solde)}</td></tr>`).join("")}
-    <tr class="tot"><td colspan="2">TOTAUX</td><td class="r">${fCFA(sum('debit'))}</td><td class="r">${fCFA(sum('credit'))}</td><td class="r">${fSoldeTiers(sum('debit')-sum('credit'))}</td></tr></table>`;
-  acctPrintWindow("Balance des tiers", body, {subtitle:({all:"Tous les tiers",client:"Clients (411)",fournisseur:"Fournisseurs (401)",salarie:"Salariés (42)",autre:"Autres tiers"})[kind]||kind});
+  const kind=window._ets.kind; const sm=window._etsBalanceModel||{rows:[],totals:[],period:{}}; const P=sm.period||{};
+  const frFR=d=>{ try{ return d?new Date(d+"T00:00:00").toLocaleDateString("fr-FR"):""; }catch(e){ return d; } };
+  const body=_balRenderSage(sm,"6col");
+  acctPrintWindow("Balance des Tiers", body, {from:frFR(P.start), to:frFR(P.end), subtitle:({all:"Tous les tiers",client:"Clients (411)",fournisseur:"Fournisseurs (401)",salarie:"Salariés (42)",autre:"Autres tiers"})[kind]||kind});
 }
 function acctTiersPrintGL(){
   const d=window._etsGL||{groups:[]};
   const body=(d.groups||[]).map(g=>`<h2>${esc(g.code)}${g.name?' - '+esc(g.name):''} (solde ${fSoldeTiers(g.solde)})</h2>
-    <table><tr><th>Date</th><th>Jrnl</th><th>Pièce</th><th>Compte</th><th>Libellé</th><th class="r">Débit</th><th class="r">Crédit</th><th class="r">Solde</th></tr>
-    ${g.rows.map(r=>`<tr><td>${esc(r.date||'')}</td><td>${esc(r.journal)}</td><td>${esc(r.piece)}</td><td>${esc(r.account)}</td><td>${esc(r.label)}</td><td class="r">${fCFA(r.debit)}</td><td class="r">${fCFA(r.credit)}</td><td class="r">${fSoldeTiers(r.solde)}</td></tr>`).join("")}
+    <table><tr><th>Date</th><th>C.j</th><th>N° pièce</th><th>Libellé écriture</th><th>Lettr.</th><th class="r">Mouvement débit</th><th class="r">Mouvement crédit</th><th class="r">Solde progressif</th></tr>
+    ${g.rows.map(r=>`<tr><td>${esc(r.date||'')}</td><td>${esc(r.journal)}</td><td>${esc(r.piece)}</td><td>${esc(r.label)}</td><td>${esc(r.lettre||'')}</td><td class="r">${fCFA(r.debit)}</td><td class="r">${fCFA(r.credit)}</td><td class="r">${fSoldeTiers(r.solde)}</td></tr>`).join("")}
     <tr class="tot"><td colspan="5">Total</td><td class="r">${fCFA(g.debit)}</td><td class="r">${fCFA(g.credit)}</td><td class="r">${fSoldeTiers(g.solde)}</td></tr></table>`).join("");
   acctPrintWindow("Grand-livre des tiers", body||"<p>Aucun mouvement.</p>", {subtitle:"Détail des mouvements par tiers"});
 }

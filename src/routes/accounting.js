@@ -592,7 +592,7 @@ router.get("/ledger", allow("RC", "ADM", "CD", "RJ"), (req, res) => {
       const d = e.date || "";
       if (_from && d < _from) { opening += R2(l.debit) - R2(l.credit); continue; }
       if (_to && d > _to) continue;
-      rows.push({ date: e.date, journal: e.journalCode, piece: e.pieceNo, thirdParty: l.thirdParty || "", label: l.label || e.label || "", debit: R2(l.debit), credit: R2(l.credit) }); } }
+      rows.push({ date: e.date, journal: e.journalCode, piece: e.pieceNo, thirdParty: l.thirdParty || "", label: l.label || e.label || "", lettre: l.lettre || "", debit: R2(l.debit), credit: R2(l.credit) }); } }
   rows.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
   opening = R2(opening);
   let solde = opening, td = 0, tc = 0; for (const r of rows) { solde += r.debit - r.credit; r.solde = solde; td += r.debit; tc += r.credit; }
@@ -612,7 +612,7 @@ router.get("/journal-report", allow("RC", "ADM", "CD", "RJ"), (req, res) => {
     for (const l of (e.lines || [])) { const an = String(l.account || "");
       if (cFrom && an < cFrom) continue; if (cTo && an > cTo + "￿") continue;
       rows.push({ date: e.date, journal: e.journalCode, piece: e.pieceNo, account: l.account, thirdParty: l.thirdParty || "", label: l.label || e.label || "", debit: R2(l.debit), credit: R2(l.credit) }); } }
-  rows.sort((a, b) => (a.journal + a.piece).localeCompare(b.journal + b.piece));
+  rows.sort((a, b) => String(a.journal).localeCompare(String(b.journal)) || String(a.date || "").localeCompare(String(b.date || "")) || String(a.piece || "").localeCompare(String(b.piece || ""), "fr", { numeric: true }));
   const td = rows.reduce((s, r) => s + r.debit, 0), tc = rows.reduce((s, r) => s + r.credit, 0);
   res.json({ rows, totalDebit: td, totalCredit: tc });
 });
@@ -891,7 +891,7 @@ router.get("/third-parties-usage", allow("RC", "ADM", "CD", "RJ"), (req, res) =>
     for (const l of (e.lines || [])) {
       const tp = l.thirdParty; if (!tp) continue;
       const acc = String(l.account);
-      const kind = acc.startsWith("401") ? "fournisseur" : acc.startsWith("411") ? "client" : acc.startsWith("42") ? "salarie" : "autre";
+      const kind = SAGE.kindOf(defined[tp], acc);
       const g = (agg[tp] = agg[tp] || { code: tp, kind, debit: 0, credit: 0, count: 0 });
       g.debit += R2(l.debit); g.credit += R2(l.credit); g.count++;
     }
@@ -1055,31 +1055,11 @@ router.get("/bank/reconcile", allow("RC", "ADM", "CD", "RJ"), (req, res) => {
 /* ==================== États tiers - grand-livre consolidé ==================== */
 router.get("/tiers-ledger-all", allow("RC", "ADM", "CD", "RJ"), (req, res) => {
   seedAccounting(req.user.tenantId || "t1");
-  const kind = req.query.kind || "all"; const onlyVal = req.query.all !== "1";
-  const _from = req.query.from || "", _to = req.query.to || "";
-  const jFrom = String(req.query.journalFrom || "").trim().toUpperCase(), jTo = String(req.query.journalTo || "").trim().toUpperCase();
-  const ref = {}; for (const t of mine(db.acctThirdParties, req)) ref[t.code] = t;
-  const groups = {};
-  for (const e of mine(db.acctEntries, req)) {
-    if (onlyVal && e.status === "draft") continue;
-    if (req.query.period && (e.period || "") !== req.query.period) continue;
-    if (_from && (e.date || "") < _from) continue; if (_to && (e.date || "") > _to) continue;
-    const jc = String(e.journalCode || "").toUpperCase();
-    if (jFrom && jc < jFrom) continue; if (jTo && jc > jTo) continue;
-    for (const l of (e.lines || [])) {
-      const tp = l.thirdParty; if (!tp) continue;
-      const acc = String(l.account);
-      const k = acc.startsWith("401") ? "fournisseur" : acc.startsWith("411") ? "client" : acc.startsWith("42") ? "salarie" : "autre";
-      if (kind !== "all" && k !== kind) continue;
-      const g = (groups[tp] = groups[tp] || { code: tp, name: (ref[tp] || {}).name || "", kind: k, rows: [], debit: 0, credit: 0 });
-      g.rows.push({ date: e.date, journal: e.journalCode, piece: e.pieceNo, account: l.account, label: l.label || e.label || "", dueDate: l.dueDate || "", lettre: l.lettre || "", debit: R2(l.debit), credit: R2(l.credit) });
-      g.debit += R2(l.debit); g.credit += R2(l.credit);
-    }
-  }
-  const out = Object.values(groups).map(g => { g.rows.sort((a, b) => (a.date || "").localeCompare(b.date || "")); let sd = 0; for (const r of g.rows) { sd += r.debit - r.credit; r.solde = sd; } g.solde = g.debit - g.credit; return g; })
-    .sort((a, b) => String(a.code).localeCompare(String(b.code)));
-  const totals = { debit: out.reduce((s, g) => s + g.debit, 0), credit: out.reduce((s, g) => s + g.credit, 0) };
-  res.json({ groups: out, totals: Object.assign(totals, { solde: totals.debit - totals.credit }), count: out.length });
+  // Même modèle que l'export PDF / Excel (report à nouveau, lettrage, type du tiers selon sa fiche).
+  const m = SAGE.tiersLedger(_sageCtx(req)); const P = m.period;
+  const groups = m.groups.map(g => ({ code: g.code, name: g.name, kind: g.kind, debit: g.debit, credit: g.credit, solde: g.solde,
+    rows: (g.opening ? [{ date: P.start, journal: "", piece: "", account: "", label: "Report à nouveau", lettre: "", dueDate: "", debit: g.opening > 0 ? g.opening : 0, credit: g.opening < 0 ? -g.opening : 0, solde: g.opening }] : []).concat(g.lines) }));
+  res.json({ groups, totals: m.totals, count: m.count, from: P.start, to: P.end });
 });
 
 /* ==================== Import Sage / FEC (plan, tiers, écritures) ==================== */
@@ -1090,7 +1070,7 @@ function _ensureAccount(req,tid,number,label){ if(!number) return; number=String
 function _ensureJournal(req,code,label){ if(!code) return; if(mine(db.acctJournals,req).some(j=>j.code===code)) return;
   db.acctJournals.push(stamp({id:id("acc"),code,label:label||code,type:"od",contraAccount:"",createdAt:new Date().toISOString()},req)); }
 function _ensureTiers(req,code,name,account){ if(!code) return; if(mine(db.acctThirdParties,req).some(t=>String(t.code)===String(code))) return;
-  const acc=String(account||""); const kind=acc.startsWith("401")?"fournisseur":acc.startsWith("411")?"client":acc.startsWith("42")?"salarie":"";
+  const acc=String(account||""); const kind=SAGE.kindOf(null,acc).replace("autre","");
   db.acctThirdParties.push(stamp({id:id("acc"),code:String(code),name:name||"",kind,collectiveAccount:acc,createdAt:new Date().toISOString()},req)); }
 
 /* Fichier Excel (.xlsx/.xls) -> lignes de la 1re feuille non vide, pour l'assistant d'import. */
@@ -1159,7 +1139,7 @@ router.post("/import/tiers", allow("RC", "ADM","CD"), (req,res)=>{
   const rows=Array.isArray((req.body||{}).rows)?req.body.rows:[]; let created=0, skipped=0;
   for(const r of rows){ const code=String(r.code||"").trim(); if(!code){skipped++;continue;}
     if(mine(db.acctThirdParties,req).some(t=>String(t.code)===code)){ skipped++; continue; }
-    const acc=String(r.collectiveAccount||""); const kind=r.kind||(acc.startsWith("401")?"fournisseur":acc.startsWith("411")?"client":acc.startsWith("42")?"salarie":"");
+    const acc=String(r.collectiveAccount||""); const kind=r.kind||SAGE.kindOf(null,acc).replace("autre","");
     db.acctThirdParties.push(stamp({id:id("acc"),code,name:r.name||"",kind,collectiveAccount:acc,createdAt:new Date().toISOString()},req)); created++; }
   save(); audit(req.user,"IMPORTED","AcctThirdParties","",{created}); res.json({ok:true,created,skipped});
 });
@@ -1342,6 +1322,13 @@ const PDFDocument = require("pdfkit");
 const _pnf = (n) => String(Math.abs(Math.round(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 // Solde façon Sage pour les PDF : valeur absolue + nature (D débiteur / C créditeur), jamais de signe négatif.
 const _sld = (n) => { n = Math.round(Number(n) || 0); return n ? _pnf(Math.abs(n)) + (n > 0 ? " D" : " C") : "0"; };
+// Montant signé (les contre-passations négatives gardent leur « - »), vide si nul.
+const _pns = (n) => { n = Math.round(Number(n) || 0); return n ? (n < 0 ? "-" : "") + _pnf(n) : ""; };
+// Dates façon Sage : 01/01/24 dans les en-têtes, 010124 sur les lignes.
+const _fdate = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1].slice(2) : String(iso || ""); };
+const _dmy = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + m[2] + m[1].slice(2) : String(iso || ""); };
+const SAGE = require("../accounting/sageReports");
+function _sageCtx(req) { return { entries: mine(db.acctEntries, req), accounts: mine(db.acctAccounts, req), tiers: mine(db.acctThirdParties, req), journals: mine(db.acctJournals, req), exercises: mine(db.acctExercises, req), q: req.query || {} }; }
 function _companyName(req) { const t = (db.tenants || []).find(x => x.id === (req.user.tenantId || "t1")); return (t && t.name) || "Société"; }
 // Export Excel d'un état comptable, avec la MÊME présentation que le PDF
 // (même titre, mêmes colonnes, mêmes lignes et totaux, largeurs, soldes D/C).
@@ -1354,21 +1341,26 @@ function _acctReportXLSX(req, res, opts) {
   const ncol = Math.max(1, cols.length);
   const aoa = [];
   aoa.push([opts.title || "État"]);
-  const subBits = [opts.subtitle, opts.period, (opts.from || opts.to) ? ("du " + (opts.from || "…") + " au " + (opts.to || "…")) : ""].filter(Boolean);
+  const subBits = [opts.subtitle, opts.period, (opts.from || opts.to) ? ("du " + _fdate(opts.from || "") + " au " + _fdate(opts.to || "")) : ""].filter(Boolean);
   aoa.push([subBits.join("  —  ")]);
   aoa.push([]);
+  const hdrRows = [];
+  if (opts.groups) { const g = cols.map(() => ""); for (const x of opts.groups) g[x.from] = x.h; aoa.push(g); hdrRows.push(aoa.length - 1); }
   aoa.push(cols.map(c => c.h));
+  const firstData = aoa.length;
   for (const r of (opts.rows || [])) {
-    const cells = (r.cells || []).slice(0, ncol);
+    // Montants en vrais nombres (0 = cellule vide), comme dans les exports Sage.
+    const cells = (r.cells || []).slice(0, ncol).map(v => typeof v === "number" ? (Math.round(v) || "") : v);
     while (cells.length < ncol) cells.push("");
     aoa.push(cells);
   }
   const ws = XLSX.utils.aoa_to_sheet(aoa);
+  for (let ri = firstData; ri < aoa.length; ri++) aoa[ri].forEach((v, ci) => { if (typeof v === "number") { const ref = XLSX.utils.encode_cell({ r: ri, c: ci }); if (ws[ref]) ws[ref].z = "#,##0"; } });
   ws["!cols"] = cols.map(c => ({ wch: Math.max(8, Math.round((c.w || 80) / 6.5)) }));
   ws["!merges"] = [
     { s: { r: 0, c: 0 }, e: { r: 0, c: ncol - 1 } },
     { s: { r: 1, c: 0 }, e: { r: 1, c: ncol - 1 } },
-  ];
+  ].concat(hdrRows.flatMap(r => (opts.groups || []).filter(x => x.span > 1).map(x => ({ s: { r, c: x.from }, e: { r, c: x.from + x.span - 1 } }))));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, String(opts.title || "État").replace(/[\\\/\?\*\[\]:]/g, " ").slice(0, 31));
   const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
@@ -1401,7 +1393,7 @@ function _acctReportPDF(req, res, opts) {
     if (opts.subtitle) doc.font("Helvetica").fontSize(8).fillColor("#333").text(opts.subtitle, mL + cW * 0.30, y + 24, { width: cW * 0.42, align: "center" });
     const rx = mL + cW * 0.73, rw = cW * 0.27 - 6; let ry = y + 7;
     doc.font("Helvetica").fontSize(8).fillColor("#000");
-    if (opts.from || opts.to) { doc.text("Période du   " + (opts.from || "-"), rx, ry, { width: rw, lineBreak: false }); doc.text("au   " + (opts.to || "-"), rx, ry + 11, { width: rw, lineBreak: false }); ry += 24; }
+    if (opts.from || opts.to) { doc.text("Période du   " + (_fdate(opts.from) || "-"), rx, ry, { width: rw, lineBreak: false }); doc.text("au   " + (_fdate(opts.to) || "-"), rx, ry + 11, { width: rw, lineBreak: false }); ry += 24; }
     else if (opts.period) { doc.text("Période   " + opts.period, rx, ry, { width: rw, lineBreak: false }); ry += 13; }
     doc.text("Tenue de compte :", rx, ry, { width: rw, lineBreak: false });
     y += 46;
@@ -1413,21 +1405,43 @@ function _acctReportPDF(req, res, opts) {
     return y;
   }
   function colHeader(y) {
-    doc.rect(mL, y, tableW, 16).fillAndStroke("#e6e6e6", "#000");
-    doc.fillColor("#000").font("Helvetica-Bold").fontSize(8);
-    cols.forEach((c, i) => doc.text(c.h, colX[i] + 3, y + 4.5, { width: c.w - 6, align: c.a === "r" ? "right" : "left", lineBreak: false }));
-    return y + 16;
+    if (opts.groups) {
+      // Ligne d'en-tête groupée façon Sage : « Mouvements au … », « Mouvements », « Soldes cumulés ».
+      doc.rect(mL, y, tableW, 14).fillAndStroke("#e6e6e6", "#000");
+      doc.fillColor("#000").font("Helvetica-Bold").fontSize(8);
+      for (const g of opts.groups) { let w = 0; for (let k = 0; k < g.span; k++) w += cols[g.from + k].w; doc.text(g.h, colX[g.from], y + 3.5, { width: w, align: "center", lineBreak: false }); }
+      y += 14;
+    }
+    doc.font("Helvetica-Bold").fontSize(8);
+    const hh = Math.max(16, ...cols.map(c => doc.heightOfString(c.h, { width: c.w - 6 }) + 7));
+    doc.rect(mL, y, tableW, hh).fillAndStroke("#e6e6e6", "#000");
+    doc.fillColor("#000");
+    cols.forEach((c, i) => doc.text(c.h, colX[i] + 3, y + 4, { width: c.w - 6, align: c.a === "r" ? "right" : "left" }));
+    return y + hh;
   }
   let y = header(); y = colHeader(y);
   const rowH = 13.5, botY = doc.page.height - 26;
+  const fmt = v => v == null ? "" : typeof v === "number" ? _pns(v) : String(v);
+  const heightOf = (cells, o) => { doc.font(o.bold ? "Helvetica-Bold" : "Helvetica").fontSize(8); let h = rowH; cols.forEach((c, i) => { const v = fmt(cells[i]); if (v && c.a !== "r") h = Math.max(h, doc.heightOfString(v, { width: c.w - 6 }) + 4.5); }); return h; };
+  function paint(cells, o) {
+    const h = heightOf(cells, o);
+    if (o.fill) { doc.rect(mL, y, tableW, h).fill(o.fill); }
+    doc.font(o.bold ? "Helvetica-Bold" : "Helvetica").fontSize(8).fillColor("#000");
+    cols.forEach((c, i) => { const v = fmt(cells[i]); if (c.a === "r") doc.text(v, colX[i] + 3, y + 3.2, { width: c.w - 6, align: "right", lineBreak: false }); else doc.text(v, colX[i] + 3, y + 3.2, { width: c.w - 6 }); });
+    doc.lineWidth(0.3).strokeColor("#ccc").moveTo(mL, y + h).lineTo(mL + tableW, y + h).stroke();
+    y += h;
+  }
+  // « A reporter » en bas de page et « Report » en haut de la suivante (cumuls des lignes détail), comme Sage.
+  let carry = null;
   function drawRow(cells, o) {
     o = o || {};
-    if (y + rowH > botY) { doc.addPage(); y = header(); y = colHeader(y); }
-    if (o.fill) { doc.rect(mL, y, tableW, rowH).fill(o.fill); }
-    doc.font(o.bold ? "Helvetica-Bold" : "Helvetica").fontSize(8).fillColor("#000");
-    cols.forEach((c, i) => { const v = cells[i] == null ? "" : String(cells[i]); doc.text(v, colX[i] + 3, y + 3.2, { width: c.w - 6, align: c.a === "r" ? "right" : "left", lineBreak: false }); });
-    doc.lineWidth(0.3).strokeColor("#ccc").moveTo(mL, y + rowH).lineTo(mL + tableW, y + rowH).stroke();
-    y += rowH;
+    if (y + heightOf(cells, o) + (carry ? rowH : 0) > botY) {
+      if (carry) paint(carry("A reporter"), { bold: true, fill: "#eef2f6" });
+      doc.addPage(); y = header(); y = colHeader(y);
+      if (carry) paint(carry("Report"), { bold: true, fill: "#eef2f6" });
+    }
+    paint(cells, o);
+    if (o.carry) carry = o.carry;
   }
   (opts.rows || []).forEach(r => drawRow(r.cells, r));
   // page numbers
@@ -1438,96 +1452,62 @@ function _acctReportPDF(req, res, opts) {
 }
 const _OHADA_CL = { 1: "Comptes de ressources durables", 2: "Comptes d'actif immobilisé", 3: "Comptes de stocks", 4: "Comptes de tiers", 5: "Comptes de trésorerie", 6: "Comptes de charges", 7: "Comptes de produits", 8: "Autres charges et produits (H.A.O.)", 9: "Comptes analytiques" };
 
+// Données de la balance façon Sage pour l'écran (même modèle que le PDF / Excel).
+router.get("/balance-sage", allow("RC", "ADM", "CD", "RJ"), (req, res) => {
+  seedAccounting(req.user.tenantId || "t1");
+  res.json(SAGE.balance(_sageCtx(req)));
+});
 router.get("/balance/pdf", allow("RC", "ADM", "CD", "RJ"), (req, res) => {
   seedAccounting(req.user.tenantId || "t1");
-  const onlyVal = req.query.all !== "1"; const _from = req.query.from || "", _to = req.query.to || "", period = req.query.period || "";
-  const cFrom = String(req.query.compteFrom || "").trim(), cTo = String(req.query.compteTo || "").trim();
-  const jFrom = String(req.query.journalFrom || "").trim().toUpperCase(), jTo = String(req.query.journalTo || "").trim().toUpperCase();
-  const etat = req.query.etat === "6col" ? "6col" : "base";
-  const accs = {}; for (const a of mine(db.acctAccounts, req)) accs[a.number] = a.label;
-  // Début de période (pour l'ouverture = mouvements antérieurs). Déduit de from, sinon du mois, sinon exercice courant.
-  let pStart = _from;
-  if (!pStart && period) pStart = period + "-01";
-  if (!pStart) { const ex = mine(db.acctExercises, req).find(e => e.current) || mine(db.acctExercises, req)[0]; if (ex) pStart = ex.start; }
-  const acc = {};
-  const touch = a => acc[a] || (acc[a] = { account: a, label: accs[a] || "", openD: 0, openC: 0, movD: 0, movC: 0 });
-  for (const e of mine(db.acctEntries, req)) {
-    if (onlyVal && e.status === "draft") continue;
-    const d = e.date || "";
-    const jc = String(e.journalCode || "").toUpperCase();
-    if (jFrom && jc < jFrom) continue;
-    if (jTo && jc > jTo) continue;
-    if (period && (e.period || "") !== period && !pStart) continue;
-    if (_to && d > _to) continue;
-    for (const l of (e.lines || [])) {
-      const an = String(l.account || "");
-      if (cFrom && an < cFrom) continue;
-      if (cTo && an > cTo + "￿") continue;
-      const a = touch(l.account);
-      const isOpening = pStart && d && d < pStart;
-      if (isOpening) { a.openD += R2(l.debit); a.openC += R2(l.credit); }
-      else {
-        if (period && (e.period || "") !== period) continue;
-        if (_from && d < _from) continue;
-        a.movD += R2(l.debit); a.movC += R2(l.credit);
-      }
-    }
+  const is6 = req.query.etat === "6col";
+  const m = SAGE.balance(_sageCtx(req));
+  const cellsOf = (num, lab, t) => is6 ? [num, lab, t.oD, t.oC, t.mD, t.mC, t.sD, t.sC] : [num, lab, t.oD + t.mD, t.oC + t.mC, t.sD, t.sC];
+  const rows = []; const run = { oD: 0, oC: 0, mD: 0, mC: 0 };
+  for (const r of m.rows) {
+    if (r.type === "detail") {
+      run.oD += r.oD; run.oC += r.oC; run.mD += r.mD; run.mC += r.mC;
+      const snap = Object.assign({}, run), net = snap.oD + snap.mD - snap.oC - snap.mC;
+      const t = Object.assign(snap, { sD: net > 0 ? net : 0, sC: net < 0 ? -net : 0 });
+      rows.push({ cells: cellsOf(r.account, r.label, r), carry: (lab) => ["", lab].concat(cellsOf("", "", t).slice(2)) });
+    } else rows.push({ cells: cellsOf(r.account, r.label, r), bold: true, fill: r.level === 1 ? "#eef2f6" : "#f3f4f6" });
   }
-  const _hasLbl = a => { const l = String(a.label || "").trim(); return l !== "" && l !== String(a.account); };
-  const list = Object.values(acc)
-    .filter(a => (Math.round(a.openD) || Math.round(a.openC) || Math.round(a.movD) || Math.round(a.movC)) && _hasLbl(a))
-    .sort((x, y) => String(x.account).localeCompare(String(y.account)));
-  const nf = n => { n = Math.round(Number(n) || 0); return n ? _pnf(n) : ""; };
-  const mkAcc = () => ({ openD: 0, openC: 0, movD: 0, movC: 0 });
-  const add = (t, a) => { t.openD += a.openD; t.openC += a.openC; t.movD += a.movD; t.movC += a.movC; };
-  const soldeSplit = t => { const net = (t.openD + t.movD) - (t.openC + t.movC); return { d: net > 0 ? net : 0, c: net < 0 ? -net : 0 }; };
-  const is6 = etat === "6col";
-  const rowCells = (num, lab, t) => { const sp = soldeSplit(t); return [String(num), lab || "", nf(t.openD + t.movD), nf(t.openC + t.movC), nf(sp.d), nf(sp.c)]; };
-  const rowCells6 = (num, lab, t) => { const sp = soldeSplit(t); return [String(num), lab || "", nf(t.openD), nf(t.openC), nf(t.movD), nf(t.movC), nf(sp.d), nf(sp.c)]; };
-  const RC = is6 ? rowCells6 : rowCells;
-  const totCells = (lab, t) => is6 ? ["", lab].concat(RC("", "", t).slice(2)) : ["", lab].concat(RC("", "", t).slice(2));
-  const rows = [];
-  let class1 = null, pfx2 = null, s2 = mkAcc(), s1 = mkAcc(), bilan = mkAcc(), gestion = mkAcc();
-  const flush2 = () => { if (pfx2 !== null) rows.push({ cells: RC(pfx2, accs[pfx2] || "", s2), bold: true, fill: "#f3f4f6" }); s2 = mkAcc(); };
-  const flush1 = () => { if (class1 !== null) rows.push({ cells: RC(class1, accs[class1] || (_OHADA_CL[Number(class1)] || ""), s1), bold: true, fill: "#eef2f6" }); s1 = mkAcc(); };
-  list.forEach(a => {
-    const c1 = String(a.account).charAt(0), p2 = String(a.account).slice(0, 2);
-    if (pfx2 !== null && p2 !== pfx2) flush2();
-    if (class1 !== null && c1 !== class1) flush1();
-    class1 = c1; pfx2 = p2;
-    rows.push({ cells: RC(a.account, a.label, a) });
-    add(s2, a); add(s1, a);
-    const n = Number(c1); if (n >= 1 && n <= 5) add(bilan, a); else if (n >= 6 && n <= 8) add(gestion, a);
-  });
-  flush2(); flush1();
-  const bal = mkAcc(); add(bal, bilan); add(bal, gestion);
-  rows.push({ cells: totCells("Totaux comptes de bilan", bilan), bold: true, fill: "#eef2f6" });
-  rows.push({ cells: totCells("Totaux comptes de gestion", gestion), bold: true, fill: "#eef2f6" });
-  rows.push({ cells: totCells("Totaux de la balance", bal), bold: true, fill: "#dfe6ec" });
-  const colsBase = [{ h: "Compte", w: 58 }, { h: "Intitulé des comptes", w: 200 }, { h: "Mvt Débit", w: 72, a: "r" }, { h: "Mvt Crédit", w: 72, a: "r" }, { h: "Solde Débit", w: 72, a: "r" }, { h: "Solde Crédit", w: 72, a: "r" }];
-  const prevYE = (function () { if (pStart) { const x = new Date(pStart + "T00:00:00"); x.setDate(x.getDate() - 1); return x.toLocaleDateString("fr-FR"); } return "N-1"; })();
-  const cols6 = [{ h: "Compte", w: 52 }, { h: "Intitulé des comptes", w: 190 }, { h: "Mvt " + prevYE + " Déb.", w: 78, a: "r" }, { h: "Mvt " + prevYE + " Créd.", w: 78, a: "r" }, { h: "Mvt Débit", w: 76, a: "r" }, { h: "Mvt Crédit", w: 76, a: "r" }, { h: "Solde Débit", w: 76, a: "r" }, { h: "Solde Crédit", w: 76, a: "r" }];
-  _acctReportOut(req, res, { filename: "Balance" + (is6 ? "_6col" : "") + (period ? "_" + period : ""), title: "Balance des comptes", subtitle: is6 ? "6 colonnes" : "Balance détaillée", period: (_from || _to) ? "" : (period || "Tout l'exercice"), from: _from, to: _to, landscape: is6,
-    columns: is6 ? cols6 : colsBase, rows });
+  for (const t of m.totals) rows.push({ cells: ["", t.label].concat(cellsOf("", "", t).slice(2)), bold: true, fill: "#dfe6ec" });
+  const P = m.period;
+  const colsBase = [{ h: "Numéro de compte", w: 70 }, { h: "Intitulé des comptes", w: 188 }, { h: "Débit", w: 72, a: "r" }, { h: "Crédit", w: 72, a: "r" }, { h: "Débit", w: 72, a: "r" }, { h: "Crédit", w: 72, a: "r" }];
+  const cols6 = [{ h: "Numéro de compte", w: 64 }, { h: "Intitulé des comptes", w: 194 }, { h: "Débit", w: 80, a: "r" }, { h: "Crédit", w: 80, a: "r" }, { h: "Débit", w: 80, a: "r" }, { h: "Crédit", w: 80, a: "r" }, { h: "Débit", w: 80, a: "r" }, { h: "Crédit", w: 80, a: "r" }];
+  const groups = is6 ? [{ h: "Mouvements au " + _fdate(P.prevYE), from: 2, span: 2 }, { h: "Mouvements", from: 4, span: 2 }, { h: "Soldes cumulés", from: 6, span: 2 }] : [{ h: "Mouvements", from: 2, span: 2 }, { h: "Soldes", from: 4, span: 2 }];
+  _acctReportOut(req, res, { filename: "Balance" + (is6 ? "_6col" : "") + (req.query.period ? "_" + req.query.period : ""), title: "Balance des comptes", subtitle: "Complète", from: P.start, to: P.end, landscape: is6,
+    columns: is6 ? cols6 : colsBase, groups, rows });
 });
 
+// Colonnes des grands-livres, comme Sage : Date, C.j, N° pièce, Libellé écriture, Lettr., Mouvement débit, Mouvement crédit, Solde progressif.
+const _GL_COLS = (land) => land
+  ? [{ h: "Date", w: 52 }, { h: "C.j", w: 38 }, { h: "N° pièce", w: 70 }, { h: "Libellé écriture", w: 280 }, { h: "Lettr.", w: 38 }, { h: "Mouvement débit", w: 108, a: "r" }, { h: "Mouvement crédit", w: 108, a: "r" }, { h: "Solde progressif", w: 100, a: "r" }]
+  : [{ h: "Date", w: 44 }, { h: "C.j", w: 30 }, { h: "N° pièce", w: 58 }, { h: "Libellé écriture", w: 168 }, { h: "Lettr.", w: 30 }, { h: "Mouvement débit", w: 72, a: "r" }, { h: "Mouvement crédit", w: 72, a: "r" }, { h: "Solde progressif", w: 73, a: "r" }];
+// Lignes PDF/Excel d'un bloc (compte ou tiers) : en-tête, lignes, total ; cumuls pour « A reporter ».
+function _glBlockRows(rows, run, head, lines, total) {
+  rows.push({ cells: head, bold: true });
+  for (const r of lines) {
+    run.d += r.debit; run.c += r.credit; const t = { d: run.d, c: run.c };
+    rows.push({ cells: [_dmy(r.date), r.journal || "", r.piece || "", r.label || "", r.lettre || "", r.debit, r.credit, r.solde], carry: (lab) => ["", "", "", lab, "", t.d, t.c, t.d - t.c] });
+  }
+  rows.push({ cells: total, bold: true, fill: "#f3f4f6" });
+}
 router.get("/ledger/pdf", allow("RC", "ADM", "CD", "RJ"), (req, res) => {
   seedAccounting(req.user.tenantId || "t1");
-  const acc = req.query.account; if (!acc) return res.status(400).json({ error: "Compte requis" });
-  const onlyVal = req.query.all !== "1"; const labels = _accLabel(req); const _from = req.query.from || "", _to = req.query.to || "";
-  const jFrom = String(req.query.journalFrom || "").trim().toUpperCase(), jTo = String(req.query.journalTo || "").trim().toUpperCase();
-  const list = []; let opening = 0;
-  for (const e of mine(db.acctEntries, req)) { if (onlyVal && e.status === "draft") continue; if (req.query.period && (e.period || "") !== req.query.period) continue;
-    const jc = String(e.journalCode || "").toUpperCase(); if (jFrom && jc < jFrom) continue; if (jTo && jc > jTo) continue;
-    for (const l of (e.lines || [])) { if (l.account !== acc) continue; const d = e.date || ""; if (_from && d < _from) { opening += R2(l.debit) - R2(l.credit); continue; } if (_to && d > _to) continue;
-      list.push({ date: e.date, journal: e.journalCode, piece: e.pieceNo, label: l.label || e.label || "", debit: R2(l.debit), credit: R2(l.credit) }); } }
-  list.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
-  const rows = []; let solde = R2(opening), td = 0, tc = 0;
-  if (_from && opening !== 0) rows.push({ cells: [_from, "-", "RAN", "Report à nouveau (solde d'ouverture)", opening > 0 ? _pnf(opening) : "", opening < 0 ? _pnf(-opening) : "", _sld(opening)], bold: true });
-  for (const r of list) { solde += r.debit - r.credit; td += r.debit; tc += r.credit; rows.push({ cells: [r.date || "", r.journal || "", r.piece || "", r.label || "", r.debit ? _pnf(r.debit) : "", r.credit ? _pnf(r.credit) : "", _sld(solde)] }); }
-  rows.push({ cells: ["", "", "", "SOLDE À REPORTER", _pnf(td), _pnf(tc), _sld(solde)], bold: true, fill: "#dfe6ec" });
-  _acctReportOut(req, res, { filename: "Grand-livre_" + acc, title: "Grand-livre", subtitle: acc + " - " + (labels[acc] || ""), from: _from, to: _to,
-    columns: [{ h: "Date", w: 58 }, { h: "Jr", w: 32 }, { h: "Pièce", w: 60 }, { h: "Libellé", w: 156 }, { h: "Débit", w: 74, a: "r" }, { h: "Crédit", w: 74, a: "r" }, { h: "Solde", w: 93, a: "r" }], rows });
+  const m = SAGE.ledger(_sageCtx(req)); const P = m.period;
+  const du = " du " + _dmy(P.start) + " au " + _dmy(P.end);
+  const rows = [], run = { d: 0, c: 0 }; let cur = null, lines = [];
+  const flush = (tot) => { _glBlockRows(rows, run, [cur.account, "", "", cur.label, "", "", "", ""], lines, ["", "", "", tot.label + du, "", tot.debit, tot.credit, tot.solde]); cur = null; lines = []; };
+  for (const r of m.rows) {
+    if (r.type === "head") cur = r;
+    else if (r.type === "line") lines.push(r);
+    else if (r.type === "total") flush(r);
+    else rows.push({ cells: ["", "", "", r.label + du, "", r.debit, r.credit, r.solde], bold: true, fill: r.account.length === 1 ? "#eef2f6" : "#f3f4f6" });
+  }
+  rows.push({ cells: ["", "", "", "Totaux", "", m.totals.debit, m.totals.credit, m.totals.solde], bold: true, fill: "#dfe6ec" });
+  const one = m.account;
+  _acctReportOut(req, res, { filename: "Grand-livre" + (one ? "_" + one : "_complet"), title: "Grand-livre des comptes", subtitle: one ? one + " - " + m.label : "Complet", from: P.start, to: P.end, columns: _GL_COLS(false), rows });
 });
 
 router.get("/journal-report/pdf", allow("RC", "ADM", "CD", "RJ"), (req, res) => {
@@ -1539,13 +1519,13 @@ router.get("/journal-report/pdf", allow("RC", "ADM", "CD", "RJ"), (req, res) => 
   for (const e of mine(db.acctEntries, req)) { if (onlyVal && e.status === "draft") continue; if (jr && e.journalCode !== jr) continue; if (period && (e.period || "") !== period) continue; if (_from && (e.date || "") < _from) continue; if (_to && (e.date || "") > _to) continue;
     const jc = String(e.journalCode || "").toUpperCase(); if (jFrom && jc < jFrom) continue; if (jTo && jc > jTo) continue;
     for (const l of (e.lines || [])) { const an = String(l.account || ""); if (cFrom && an < cFrom) continue; if (cTo && an > cTo + "￿") continue;
-      list.push({ date: e.date, piece: e.pieceNo, account: l.account, tp: l.thirdParty || "", label: l.label || e.label || "", debit: R2(l.debit), credit: R2(l.credit) }); } }
-  list.sort((a, b) => String(a.piece).localeCompare(String(b.piece)));
+      list.push({ date: e.date, journal: e.journalCode || "", piece: e.pieceNo, account: l.account, tp: l.thirdParty || "", label: l.label || e.label || "", debit: R2(l.debit), credit: R2(l.credit) }); } }
+  list.sort((a, b) => String(a.journal || "").localeCompare(String(b.journal || "")) || String(a.date || "").localeCompare(String(b.date || "")) || String(a.piece || "").localeCompare(String(b.piece || ""), "fr", { numeric: true }));
   const rows = []; let td = 0, tc = 0;
-  for (const r of list) { td += r.debit; tc += r.credit; rows.push({ cells: [r.date || "", r.piece || "", r.account || "", r.tp || "", r.label || "", r.debit ? _pnf(r.debit) : "", r.credit ? _pnf(r.credit) : ""] }); }
-  rows.push({ cells: ["", "", "", "", "TOTAUX", _pnf(td), _pnf(tc)], bold: true, fill: "#dfe6ec" });
+  for (const r of list) { td += r.debit; tc += r.credit; rows.push({ cells: [_dmy(r.date), r.piece || "", r.account || "", r.tp || "", r.label || "", r.debit, r.credit] }); }
+  rows.push({ cells: ["", "", "", "", "Totaux", td, tc], bold: true, fill: "#dfe6ec" });
   _acctReportOut(req, res, { landscape: true, filename: "Journal_" + jr + (period ? "_" + period : ""), title: "Journal", subtitle: "Journal " + jr, from: _from, to: _to, period: (_from || _to) ? "" : period,
-    columns: [{ h: "Date", w: 60 }, { h: "Pièce", w: 74 }, { h: "Compte", w: 70 }, { h: "Tiers", w: 120 }, { h: "Libellé", w: 226 }, { h: "Débit", w: 106, a: "r" }, { h: "Crédit", w: 106, a: "r" }], rows });
+    columns: [{ h: "Jour", w: 60 }, { h: "N° pièce", w: 74 }, { h: "N° compte", w: 70 }, { h: "N° tiers", w: 120 }, { h: "Libellé écriture", w: 226 }, { h: "Mvts débit", w: 106, a: "r" }, { h: "Mvts crédit", w: 106, a: "r" }], rows });
 });
 
 router.get("/aged/pdf", allow("RC", "ADM", "CD", "RJ"), (req, res) => {
@@ -1567,51 +1547,38 @@ router.get("/aged/pdf", allow("RC", "ADM", "CD", "RJ"), (req, res) => {
 
 
 /* ==================== EXPORTS PDF - États tiers ==================== */
+const _KIND_SUB = { all: "Tous", client: "Client", fournisseur: "Fournisseur", salarie: "Salarié", autre: "Autres tiers" };
+router.get("/tiers-balance", allow("RC", "ADM", "CD", "RJ"), (req, res) => {
+  seedAccounting(req.user.tenantId || "t1");
+  res.json(SAGE.tiersBalance(_sageCtx(req)));
+});
 router.get("/tiers-balance/pdf", allow("RC", "ADM", "CD", "RJ"), (req, res) => {
   seedAccounting(req.user.tenantId || "t1");
   const kind = req.query.kind || "all";
-  const defined = {}; for (const t of mine(db.acctThirdParties, req)) defined[t.code] = t;
-  const agg = {};
-  for (const e of mine(db.acctEntries, req)) { if (e.status === "draft") continue;
-    for (const l of (e.lines || [])) { const tp = l.thirdParty; if (!tp) continue; const acc = String(l.account);
-      const k = acc.startsWith("401") ? "fournisseur" : acc.startsWith("411") ? "client" : acc.startsWith("42") ? "salarie" : "autre";
-      const g = (agg[tp] = agg[tp] || { code: tp, kind: k, debit: 0, credit: 0 }); g.debit += R2(l.debit); g.credit += R2(l.credit); } }
-  let list = Object.values(agg).map(g => Object.assign(g, { name: (defined[g.code] || {}).name || "", solde: g.debit - g.credit }));
-  if (kind !== "all") list = list.filter(r => r.kind === kind);
-  list.sort((a, b) => String(a.code).localeCompare(String(b.code)));
-  const rows = []; let td = 0, tc = 0;
-  for (const r of list) { td += r.debit; tc += r.credit; rows.push({ cells: [r.code, r.name || "", _pnf(r.debit), _pnf(r.credit), _sld(r.solde)] }); }
-  rows.push({ cells: ["TOTAUX", "", _pnf(td), _pnf(tc), _sld(td - tc)], bold: true, fill: "#dfe6ec" });
-  const sub = { all: "Tous les tiers", client: "Clients (411)", fournisseur: "Fournisseurs (401)", salarie: "Salariés (42)", autre: "Autres tiers" }[kind] || kind;
-  _acctReportOut(req, res, { filename: "Balance_tiers_" + kind, title: "Balance des tiers", subtitle: sub,
-    columns: [{ h: "Code", w: 90 }, { h: "Nom", w: 220 }, { h: "Débit", w: 79, a: "r" }, { h: "Crédit", w: 79, a: "r" }, { h: "Solde", w: 79, a: "r" }], rows });
+  const m = SAGE.tiersBalance(_sageCtx(req)); const P = m.period;
+  const six = (t) => [t.oD, t.oC, t.mD, t.mC, t.sD, t.sC];
+  const rows = []; const run = { oD: 0, oC: 0, mD: 0, mC: 0 };
+  for (const r of m.rows) {
+    run.oD += r.oD; run.oC += r.oC; run.mD += r.mD; run.mC += r.mC;
+    const s = Object.assign({}, run), net = s.oD + s.mD - s.oC - s.mC; s.sD = net > 0 ? net : 0; s.sC = net < 0 ? -net : 0;
+    rows.push({ cells: [r.account, r.label].concat(six(r)), carry: (lab) => ["", lab].concat(six(s)) });
+  }
+  for (const t of m.totals) rows.push({ cells: ["", t.label].concat(six(t)), bold: true, fill: "#dfe6ec" });
+  _acctReportOut(req, res, { filename: "Balance_tiers_" + kind, title: "Balance des Tiers", subtitle: _KIND_SUB[kind] || kind, from: P.start, to: P.end, landscape: true,
+    columns: [{ h: "Numéro de compte", w: 100 }, { h: "Intitulé des comptes", w: 182 }, { h: "Débit", w: 77, a: "r" }, { h: "Crédit", w: 77, a: "r" }, { h: "Débit", w: 77, a: "r" }, { h: "Crédit", w: 77, a: "r" }, { h: "Débit", w: 77, a: "r" }, { h: "Crédit", w: 77, a: "r" }],
+    groups: [{ h: "Mouvements au " + _fdate(P.prevYE), from: 2, span: 2 }, { h: "Mouvements", from: 4, span: 2 }, { h: "Soldes cumulés", from: 6, span: 2 }], rows });
 });
 router.get("/tiers-gl/pdf", allow("RC", "ADM", "CD", "RJ"), (req, res) => {
   seedAccounting(req.user.tenantId || "t1");
-  const kind = req.query.kind || "all"; const ref = {}; for (const t of mine(db.acctThirdParties, req)) ref[t.code] = t;
-  const _from = req.query.from || "", _to = req.query.to || "";
-  const jFrom = String(req.query.journalFrom || "").trim().toUpperCase(), jTo = String(req.query.journalTo || "").trim().toUpperCase();
-  const groups = {};
-  for (const e of mine(db.acctEntries, req)) { if (e.status === "draft") continue;
-    if (req.query.period && (e.period || "") !== req.query.period) continue;
-    if (_from && (e.date || "") < _from) continue; if (_to && (e.date || "") > _to) continue;
-    const jc = String(e.journalCode || "").toUpperCase(); if (jFrom && jc < jFrom) continue; if (jTo && jc > jTo) continue;
-    for (const l of (e.lines || [])) { const tp = l.thirdParty; if (!tp) continue; const acc = String(l.account);
-      const k = acc.startsWith("401") ? "fournisseur" : acc.startsWith("411") ? "client" : acc.startsWith("42") ? "salarie" : "autre";
-      if (kind !== "all" && k !== kind) continue;
-      const g = (groups[tp] = groups[tp] || { code: tp, name: (ref[tp] || {}).name || "", rows: [], debit: 0, credit: 0 });
-      g.rows.push({ date: e.date, journal: e.journalCode, piece: e.pieceNo, account: l.account, label: l.label || e.label || "", debit: R2(l.debit), credit: R2(l.credit) });
-      g.debit += R2(l.debit); g.credit += R2(l.credit); } }
-  const out = Object.values(groups).map(g => { g.rows.sort((a, b) => (a.date || "").localeCompare(b.date || "")); let sd = 0; for (const r of g.rows) { sd += r.debit - r.credit; r.solde = sd; } g.solde = g.debit - g.credit; return g; }).sort((a, b) => String(a.code).localeCompare(String(b.code)));
-  const rows = []; let TD = 0, TC = 0;
-  for (const g of out) { rows.push({ cells: ["", "", "", g.code, "TIERS : " + (g.name || g.code), "", "", ""], bold: true, fill: "#e6efe9" });
-    for (const r of g.rows) rows.push({ cells: [r.date || "", r.journal || "", r.piece || "", r.account || "", r.label || "", _pnf(r.debit), _pnf(r.credit), _sld(r.solde)] });
-    rows.push({ cells: ["", "", "", "", "Total " + g.code, _pnf(g.debit), _pnf(g.credit), _sld(g.solde)], bold: true });
-    TD += g.debit; TC += g.credit; }
-  rows.push({ cells: ["", "", "", "", "TOTAL GÉNÉRAL", _pnf(TD), _pnf(TC), _sld(TD - TC)], bold: true, fill: "#dfe6ec" });
-  const sub = { all: "Tous les tiers", client: "Clients (411)", fournisseur: "Fournisseurs (401)", salarie: "Salariés (42)", autre: "Autres tiers" }[kind] || kind;
-  _acctReportOut(req, res, { landscape: true, filename: "Grand-livre_tiers_" + kind, title: "Grand-livre des tiers", subtitle: sub,
-    columns: [{ h: "Date", w: 62 }, { h: "Jr", w: 34 }, { h: "Pièce", w: 64 }, { h: "Compte", w: 60 }, { h: "Libellé", w: 240 }, { h: "Débit", w: 100, a: "r" }, { h: "Crédit", w: 100, a: "r" }, { h: "Solde", w: 100, a: "r" }], rows });
+  const kind = req.query.kind || "all";
+  const m = SAGE.tiersLedger(_sageCtx(req)); const P = m.period;
+  const rows = [], run = { d: 0, c: 0 };
+  for (const g of m.groups) {
+    const lines = (g.opening ? [{ date: P.start, journal: "", piece: "", label: "Report à nouveau", lettre: "", debit: g.opening > 0 ? g.opening : 0, credit: g.opening < 0 ? -g.opening : 0, solde: g.opening }] : []).concat(g.lines);
+    _glBlockRows(rows, run, [g.code, "", "", g.name, "", "", "", ""], lines, ["", "", "", "Total du tiers " + g.code, "", g.debit, g.credit, g.solde]);
+  }
+  rows.push({ cells: ["", "", "", "Totaux", "", m.totals.debit, m.totals.credit, m.totals.solde], bold: true, fill: "#dfe6ec" });
+  _acctReportOut(req, res, { filename: "Grand-livre_tiers_" + kind, title: "Grand-livre des tiers", subtitle: _KIND_SUB[kind] || kind, from: P.start, to: P.end, columns: _GL_COLS(false), rows });
 });
 router.get("/tiers-releve/pdf", allow("RC", "ADM", "CD", "RJ"), (req, res) => {
   seedAccounting(req.user.tenantId || "t1");
@@ -1623,8 +1590,8 @@ router.get("/tiers-releve/pdf", allow("RC", "ADM", "CD", "RJ"), (req, res) => {
   list.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
   if (asOf) list = list.filter(r => String(r.date || "") <= asOf);
   const rows = []; let solde = 0, td = 0, tc = 0;
-  for (const r of list) { solde += r.debit - r.credit; td += r.debit; tc += r.credit; rows.push({ cells: [r.date || "", r.journal || "", r.piece || "", r.account || "", r.label || "", r.dueDate || "", r.lettre || "", r.debit ? _pnf(r.debit) : "", r.credit ? _pnf(r.credit) : "", _sld(solde)] }); }
-  rows.push({ cells: ["", "", "", "", asOf ? ("SOLDE AU " + asOf) : "TOTAUX", "", "", _pnf(td), _pnf(tc), _sld(td - tc)], bold: true, fill: "#dfe6ec" });
+  for (const r of list) { solde += r.debit - r.credit; td += r.debit; tc += r.credit; rows.push({ cells: [r.date || "", r.journal || "", r.piece || "", r.account || "", r.label || "", r.dueDate || "", r.lettre || "", r.debit, r.credit, _sld(solde)] }); }
+  rows.push({ cells: ["", "", "", "", asOf ? ("SOLDE AU " + asOf) : "TOTAUX", "", "", td, tc, _sld(td - tc)], bold: true, fill: "#dfe6ec" });
   const t = mine(db.acctThirdParties, req).find(x => x.code === tp) || {};
   _acctReportOut(req, res, { landscape: true, filename: "Releve_" + tp, title: "Relevé de compte tiers", subtitle: tp + (t.name ? " - " + t.name : "") + (asOf ? " (justificatif arrêté au " + asOf + ")" : ""), to: asOf || "",
     columns: [{ h: "Date", w: 60 }, { h: "Jr", w: 34 }, { h: "Pièce", w: 64 }, { h: "Compte", w: 60 }, { h: "Libellé", w: 190 }, { h: "Échéance", w: 66 }, { h: "Let", w: 34 }, { h: "Débit", w: 88, a: "r" }, { h: "Crédit", w: 88, a: "r" }, { h: "Solde", w: 96, a: "r" }], rows });
