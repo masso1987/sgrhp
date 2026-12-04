@@ -399,7 +399,7 @@ router.get("/:id/users", allow("SADM"), (req, res) => {
   const t = tenants().find(x => x.id === req.params.id);
   if (!t) return res.status(404).json({ error: "Tenant introuvable" });
   res.json(db.users.filter(u => (u.tenantId || "t1") === t.id)
-    .map(({ password, totpSecret, pendingTotp, ...u }) => u));
+    .map(require("../rbac").publicUser));
 });
 
 /** Create a user (typically the first administrator) for a tenant. */

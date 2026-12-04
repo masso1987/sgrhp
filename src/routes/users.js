@@ -7,7 +7,7 @@ const { passwordPolicy, issueOneTimePassword } = require("../auth");
 
 // A tenant admin never sees the platform super-administrator.
 router.get("/", allow("ADM"), (req, res) =>
-  res.json(mine(db.users, req).filter(u => u.role !== "SADM").map(({ password, ...u }) => u)));
+  res.json(mine(db.users, req).filter(u => u.role !== "SADM").map(require("../rbac").publicUser)));
 
 // Resolve a manageable target: SADM manages any tenant account; ADM only its own
 // tenant. A super-administrator account is never manageable through this API.

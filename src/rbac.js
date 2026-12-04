@@ -16,4 +16,13 @@ function isAdminUser(u) { const r = rolesOf(u); return r.includes("ADM") || r.in
 function hasModule(u, key) { return ((u && u.modules) || []).includes(key) || rolesOf(u).some(r => ROLE_MODULE[r] === key); }
 /** Vrai si l'utilisateur détient l'un des rôles (rôle principal ou rôle supplémentaire). */
 function hasRole(u, ...roles) { const r = rolesOf(u); return roles.some(x => r.includes(x)); }
-module.exports = { allow, ROLE_MODULE, rolesOf, isAdminUser, hasModule, hasRole };
+// Fiche utilisateur envoyée au navigateur : jamais le mot de passe, le secret 2FA
+// (actif ou en cours), ni les jetons de confirmation / réinitialisation.
+const _SECRET_KEY = /^(password|totpSecret|pendingTotp)$|token(?!Version)|secret|hash/i;
+function publicUser(u) {
+  const out = {};
+  for (const k of Object.keys(u || {})) if (!_SECRET_KEY.test(k)) out[k] = u[k];
+  out.twoFactor = !!(u && u.totpSecret);
+  return out;
+}
+module.exports = { allow, ROLE_MODULE, rolesOf, isAdminUser, hasModule, hasRole, publicUser };
