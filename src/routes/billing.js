@@ -10,6 +10,8 @@ const { allow } = require("../rbac");
 const { audit } = require("../audit");
 const { computeSheet, DEFAULT_RATES } = require("../billing/engine");
 const { computeAnnexe } = require("../billing/annexe");
+// Compte de vente par défaut : celui que la société possède (701100 chez les anciennes, 7061 dans le plan SYSCOHADA générique).
+function _salesAccount(req) { const have = new Set(mine(db.acctAccounts || [], req).map(a => String(a.number))); return ["701100", "7061", "706"].find(n => have.has(n)) || "7061"; }
 const PDFDocument = require("pdfkit");
 
 for (const k of ["billingContracts", "billingComponents", "billingSheets"]) if (!db[k]) db[k] = [];
@@ -158,7 +160,7 @@ router.post("/contracts", allow("ADM"), (req, res) => {
     numberFormat: b.numberFormat || "CLIENT/AAAA/MM/####", invoiceStyle: b.invoiceStyle || "lines",
     lineFields: Array.isArray(b.lineFields) ? b.lineFields : [],
     isEnabled: !!b.isEnabled, isRate: b.isRate != null ? Number(b.isRate) : 0.022, invoiceSeqPrefix: b.invoiceSeqPrefix || "029",
-    journalId: b.journalId || "", defaultAccount: b.defaultAccount || "701100", conditionsPaiement: b.conditionsPaiement || "Immédiat", vendeur: b.vendeur || "", paymentTermDays: b.paymentTermDays != null ? Number(b.paymentTermDays) : 30,
+    journalId: b.journalId || "", defaultAccount: b.defaultAccount || _salesAccount(req), conditionsPaiement: b.conditionsPaiement || "Immédiat", vendeur: b.vendeur || "", paymentTermDays: b.paymentTermDays != null ? Number(b.paymentTermDays) : 30,
     prorate: b.prorate || "base", anciennete: b.anciennete !== false, tvaExonere: !!b.tvaExonere, tvaWithheld: !!b.tvaWithheld,
     rates: Object.assign({}, DEFAULT_RATES, b.rates || {}),
     components: Array.isArray(b.components) ? b.components : [],
@@ -994,7 +996,7 @@ router.post("/invoices", allow("ADM","CD","RJ","GPF"), (req, res) => {
             : (contract.paymentTermDays != null && contract.paymentTermDays !== "") ? Number(contract.paymentTermDays) : "";
   const inv = stamp({ id: id("binv"), contractId: contract.id, client: contract.clientName, number, period, termDays: _td,
     date: b.date || new Date().toISOString().slice(0, 10), dueDate: b.dueDate || "", objet: b.objet || "", bonCommande: b.bonCommande || "",
-    journalId: b.journalId || contract.journalId || "", account: b.account || contract.defaultAccount || "701100",
+    journalId: b.journalId || contract.journalId || "", account: b.account || contract.defaultAccount || _salesAccount(req),
     tvaRate: contract.tvaExonere ? 0 : 0.1925, tvaExonere: !!contract.tvaExonere, isRate: contract.isEnabled ? Number(contract.isRate || 0) : 0,
     tvaWithheld: !!contract.tvaWithheld, docType,
     annexeSheetId: b.annexeSheetId || null, stage: "devis", status: "draft", lines, createdByName: (req.user && (req.user.fullName || req.user.email)) || "", createdAt: new Date().toISOString() }, req);
@@ -1114,7 +1116,7 @@ router.post("/invoices/:id/duplicate", allow("ADM","CD","RJ","GPF"), (req, res) 
   const number = src.docType === "proforma" ? _nextInvoiceNumber(req, contract, period, billCfg(req).proformaFormat || PROFORMA_DEFAULT) : _nextInvoiceNumber(req, contract, period);
   const copy = stamp({ id: id("binv"), contractId: src.contractId, client: src.client, number, period, termDays: src.termDays,
     date: new Date().toISOString().slice(0, 10), dueDate: "", objet: src.objet || "", bonCommande: src.bonCommande || "",
-    journalId: src.journalId || "", account: src.account || "701100", tvaRate: src.tvaRate, tvaExonere: !!src.tvaExonere, isRate: src.isRate || 0,
+    journalId: src.journalId || "", account: src.account || _salesAccount(req), tvaRate: src.tvaRate, tvaExonere: !!src.tvaExonere, isRate: src.isRate || 0,
     annexeSheetId: null, stage: "devis", status: "draft", accounting: undefined, receiptConfirmed: false,
     docType: src.docType || "facture", tvaWithheld: !!src.tvaWithheld,
     lines: (src.lines || []).map(l => Object.assign({}, l, { id: id("iln") })), createdByName: (req.user && (req.user.fullName || req.user.email)) || "", createdAt: new Date().toISOString() }, req);

@@ -13,49 +13,29 @@ for (const k of ["acctAccounts", "acctJournals", "acctTaxes", "acctThirdParties"
 
 const R2 = (n) => Math.round(Number(n) || 0);
 
-/* ============================ SEED (OHADA + CIBLE RH) ============================ */
-const SEED_ACCOUNTS = [
-  // Classe 1 - Capitaux
-  ["101300", "Capital versé non amorti", "capitaux"], ["106150", "Écart réévaluation immob. amorties", "capitaux"],
-  ["111000", "Réserve légale", "capitaux"], ["118100", "Réserve facultative", "capitaux"],
-  ["121000", "Report à nouveau créditeur", "capitaux"], ["129100", "Report à nouveau débiteur", "capitaux"],
-  ["130100", "Résultat en instance (bénéfice)", "capitaux"], ["130900", "Résultat exercice (perte)", "capitaux"],
-  ["162100", "Emprunts ets de crédit", "capitaux"], ["164100", "Compte courant associé", "capitaux"],
-  ["191000", "Provisions - litiges", "capitaux"], ["198100", "Provisions amendes/pénalités", "capitaux"],
-  // Classe 2 - Immobilisations
-  ["213000", "Logiciel (serveur)", "immobilisations"], ["213100", "Logiciel (tests)", "immobilisations"],
-  ["213200", "Logiciel (paie)", "immobilisations"], ["213201", "Logiciel (comptabilité)", "immobilisations"],
-  ["213210", "Site internet - plateforme", "immobilisations"], ["222100", "Terrain à bâtir", "immobilisations"],
-  // Classe 4 - Tiers
-  ["401110", "Fournisseurs", "tiers"], ["411100", "Clients", "tiers"],
-  ["443100", "TVA collectée (19,25 %)", "tiers"], ["445400", "TVA déductible", "tiers"],
-  ["447110", "État, IS retenue à la source", "tiers"], ["447130", "État, autres impôts et taxes", "tiers"],
-  ["421000", "Personnel, rémunérations dues", "tiers"], ["431000", "CNPS", "tiers"],
-  // Classe 5 - Trésorerie
-  ["521000", "Banque (CBC)", "financiers"], ["571000", "Caisse", "financiers"],
-  // Classe 6 - Charges
-  ["605200", "Achats (autres)", "charges"], ["605810", "Achats divers", "charges"],
-  ["624210", "Transports sur ventes", "charges"], ["632710", "Frais de mise à disposition (MAD)", "charges"],
-  ["661000", "Rémunérations du personnel", "charges"], ["664000", "Charges sociales", "charges"],
-  // Classe 7 - Produits
-  ["701100", "Ventes de marchandises/prestations dans la région", "produits"], ["706000", "Services vendus", "produits"],
-];
+/* ============================ SEED (plan SYSCOHADA générique) ============================ */
+// Toute nouvelle société reçoit le plan SYSCOHADA révisé (Cameroun), sans aucun compte propre à un client.
+// L’ancien plan de départ reprenait les comptes de Cible RH (Banque (CBC), Logiciel (serveur)…) : supprimé.
+const SEED_ACCOUNTS = require("../accounting/syscohadaChart");
+// Premier compte existant (actif) du plan de la société parmi les candidats, sinon le dernier candidat.
+// Les anciens numéros passent en premier : une société qui les utilise garde exactement ses écritures.
+function _acctPick(req, cands) { const have = new Set(mine(db.acctAccounts, req).filter(a => a.active !== false).map(a => String(a.number))); return cands.find(c => have.has(String(c))) || cands[cands.length - 1]; }
 const SEED_JOURNALS = [
   ["ACH", "Journal des achats", "achat"], ["VTE", "Journal des ventes", "vente"],
-  ["BQ", "Journal de banque (CBC)", "banque"], ["CA", "Journal de caisse", "caisse"],
+  ["BQ", "Journal de banque", "banque"], ["CA", "Journal de caisse", "caisse"],
   ["OD", "Opérations diverses", "od"], ["PAIE", "Journal de paie", "od"],
   ["AN", "Journal des à-nouveaux", "anouveaux"], ["CLO", "Journal de clôture", "cloture"],
 ];
 const SEED_TAXES = [
-  ["TVA1925", "TVA 19,25 %", 0.1925, "443100"], ["EXO", "Exonéré", 0, ""], ["IS22", "IS / retenue 2,2 %", 0.022, "447110"],
+  ["TVA1925", "TVA 19,25 %", 0.1925, "4432"], ["EXO", "Exonéré", 0, ""], ["IS22", "IS / retenue 2,2 %", 0.022, "447119"],
 ];
 function seedAccounting(tid) {
   const has = (col) => mine ? (db[col] || []).some(x => (x.tenantId || "t1") === tid) : false;
   const put = (col, rec) => db[col].push(Object.assign({ id: id("acc"), tenantId: tid, createdAt: new Date().toISOString() }, rec));
   if (!(db.acctAccounts || []).some(a => (a.tenantId || "t1") === tid))
-    for (const [number, label, nature] of SEED_ACCOUNTS) put("acctAccounts", { number, label, type: "detail", nature, active: true });
+    for (const [number, label] of SEED_ACCOUNTS) put("acctAccounts", { number, label, type: SEED_ACCOUNTS.some(([o]) => o !== number && o.startsWith(number)) ? "total" : "detail", nature: _natureOf(number), active: true });
   if (!(db.acctJournals || []).some(j => (j.tenantId || "t1") === tid))
-    for (const [code, label, type] of SEED_JOURNALS) put("acctJournals", { code, label, type, contraAccount: type === "banque" ? "521000" : type === "caisse" ? "571000" : "" });
+    for (const [code, label, type] of SEED_JOURNALS) put("acctJournals", { code, label, type, contraAccount: type === "banque" ? "5211" : type === "caisse" ? "5711" : "" });
   if (!(db.acctTaxes || []).some(t => (t.tenantId || "t1") === tid))
     for (const [code, label, rate, account] of SEED_TAXES) put("acctTaxes", { code, label, rate, account });
   if (!(db.acctExercises || []).some(e => (e.tenantId || "t1") === tid)) {
@@ -379,12 +359,14 @@ function generateInvoiceEntry(req, invId) {
   if (inv.acctEntryId) { const ex = mine(db.acctEntries, req).find(x => x.id === inv.acctEntryId); if (ex) return ex; }
   const contract = mine(db.billingContracts, req).find(c => c.id === inv.contractId) || {};
   const t = invTotalsQ(inv); if (!t.HT && !t.TVA) return null;
-  const prodAcc = contract.defaultAccount || "701100", cc = contract.clientCode || "";
-  const lines = [{ account: "411100", thirdParty: cc, label: "Facture " + inv.number, debit: R2(t.HT + t.TVA - t.IS - t.TVA_RET), credit: 0 }];
-  if (t.IS) lines.push({ account: "447110", thirdParty: "", label: "IS retenue", debit: t.IS, credit: 0 });
-  if (t.TVA_RET) lines.push({ account: "445800", thirdParty: "", label: "TVA retenue à la source par le client", debit: t.TVA_RET, credit: 0 });
+  const prodAcc = contract.defaultAccount || _acctPick(req, ["701100", "7061"]), cc = contract.clientCode || "";
+  const _tax = (code, cands) => { const t = mine(db.acctTaxes, req).find(x => x.code === code); return (t && t.account) || _acctPick(req, cands); };
+  const tiersAcc = _acctPick(req, ["411100", "4111"]);
+  const lines = [{ account: tiersAcc, thirdParty: cc, label: "Facture " + inv.number, debit: R2(t.HT + t.TVA - t.IS - t.TVA_RET), credit: 0 }];
+  if (t.IS) lines.push({ account: _tax("IS22", ["447110", "447119"]), thirdParty: "", label: "IS retenue", debit: t.IS, credit: 0 });
+  if (t.TVA_RET) lines.push({ account: _acctPick(req, ["445800", "4439"]), thirdParty: "", label: "TVA retenue à la source par le client", debit: t.TVA_RET, credit: 0 });
   lines.push({ account: prodAcc, thirdParty: "", label: "Prestation " + inv.number, debit: 0, credit: t.HT });
-  if (t.TVA) lines.push({ account: "443100", thirdParty: "", label: "TVA collectée", debit: 0, credit: t.TVA });
+  if (t.TVA) lines.push({ account: _tax("TVA1925", ["443100", "4432"]), thirdParty: "", label: "TVA collectée", debit: 0, credit: t.TVA });
   const e = postEntry(req, { journalCode: "VTE", date: inv.date || new Date().toISOString().slice(0, 10), period: inv.period, label: "Facture " + inv.number + " - " + (inv.client || ""), lines, source: "facturation", sourceRef: inv.id });
   inv.acctEntryId = e.id; save(); audit(req.user, "POSTED", "AcctEntry", e.id, { from: "invoice", invoice: inv.number }); return e;
 }
@@ -404,10 +386,16 @@ function _mapAcc(list, code, fallback) { const r = list.find(x => String(x.code)
 function _buildPayrollPassation(req, run, allowSuspense) {
   const map = acctMapOf(req);
   const slips = mine(db.payslips, req).filter(s => s.runId === run.id);
-  const remDue = _mapAcc(map, "_REM_DUE", "422000");
-  const cnpsPat = _mapAcc(map, "_CNPS_PAT", "431400");
-  const etatPat = _mapAcc(map, "_ETAT_PAT", "447100");
-  const attente = _mapAcc(map, "_ATTENTE", "471000");
+  const remDue = _mapAcc(map, "_REM_DUE", _acctPick(req, ["422000", "4221"]));
+  const cnpsPat = _mapAcc(map, "_CNPS_PAT", _acctPick(req, ["431400", "4313"]));
+  const etatPat = _mapAcc(map, "_ETAT_PAT", _acctPick(req, ["447100", "44723"]));
+  const attente = _mapAcc(map, "_ATTENTE", _acctPick(req, ["471000", "4711"]));
+  const FB_GAIN = _acctPick(req, ["661000", "6611"]), FB_RET = _acctPick(req, ["421000", "4213"]), FB_TAX = _acctPick(req, ["447100", "44724"]);
+  const FB_CNPS_CH = _acctPick(req, ["664100", "66411"]), FB_TAX_CH = _acctPick(req, ["641100", "64131"]);
+  // Charge patronale SYSCOHADA -> sa dette propre (CNPS PF / AT / PVID, CFC / FNE), si le plan a ce compte.
+  const _haveAcc = new Set(mine(db.acctAccounts, req).filter(a => a.active !== false).map(a => String(a.number)));
+  const DEBT_OF = { "66411": "4311", "66412": "4312", "66413": "4313", "64131": "44723", "64132": "44721" };
+  const debtFor = (charge, dflt) => (DEBT_OF[charge] && _haveAcc.has(DEBT_OF[charge])) ? DEBT_OF[charge] : dflt;
   const isMapped = (code) => map.some(x => String(x.code) === String(code) && x.account);
   // Rubriques renumérotées par la société : un ancien code (bulletin clôturé avant le changement) ou
   // une clé interne est ramené au code affiché actuel, celui du plan de correspondance.
@@ -424,13 +412,13 @@ function _buildPayrollPassation(req, run, allowSuspense) {
     reg.retSal += R2((t.cnpsSalarie||0)+(t.totalImpots||0)); reg.autres += R2(t.autresRetenues);
     for (const l of lines) {
       const code = l.code ? curCode(l.code) : "";
-      if (l.kind === "GAIN" || l.kind === "AVANTAGE") { const m = isMapped(code); if (!m) flag(code, l.gain); addD(m ? _mapAcc(map, code, "661000") : (allowSuspense ? attente : "661000"), l.gain); continue; }
-      if (l.kind === "RETENUE") { const m = isMapped(code); if (!m) flag(code, l.retenue); addC(m ? _mapAcc(map, code, "421000") : (allowSuspense ? attente : "421000"), l.retenue); continue; }
-      if (R2(l.retenue)) { const m = isMapped(code); if (!m) flag(code, l.retenue); addC(m ? _mapAcc(map, code, "447100") : (allowSuspense ? attente : "447100"), l.retenue); }
+      if (l.kind === "GAIN" || l.kind === "AVANTAGE") { const m = isMapped(code); if (!m) flag(code, l.gain); addD(m ? _mapAcc(map, code, FB_GAIN) : (allowSuspense ? attente : FB_GAIN), l.gain); continue; }
+      if (l.kind === "RETENUE") { const m = isMapped(code); if (!m) flag(code, l.retenue); addC(m ? _mapAcc(map, code, FB_RET) : (allowSuspense ? attente : FB_RET), l.retenue); continue; }
+      if (R2(l.retenue)) { const m = isMapped(code); if (!m) flag(code, l.retenue); addC(m ? _mapAcc(map, code, FB_TAX) : (allowSuspense ? attente : FB_TAX), l.retenue); }
       if (R2(l.employer)) {
         const own = _mapAcc(map, code, ""); const ownIsDebt = /^(43|44)/.test(own); let chargeAcc, debtAcc;
-        if (ownIsDebt) { const PAT_OF = { "5000":"5200","5050":"5060" }; const _pk = PAT_OF[String(l.key || keyOf(code))]; chargeAcc = _mapAcc(map, _pk ? curCode(_pk) : String(Number(code)+200), ""); if (!chargeAcc || /^(43|44)/.test(chargeAcc)) chargeAcc = own.startsWith("43") ? "664100" : "641100"; debtAcc = own; }
-        else { chargeAcc = own || "664100"; debtAcc = /^664/.test(chargeAcc) ? cnpsPat : etatPat; }
+        if (ownIsDebt) { const PAT_OF = { "5000":"5200","5050":"5060" }; const _pk = PAT_OF[String(l.key || keyOf(code))]; chargeAcc = _mapAcc(map, _pk ? curCode(_pk) : String(Number(code)+200), ""); if (!chargeAcc || /^(43|44)/.test(chargeAcc)) chargeAcc = own.startsWith("43") ? FB_CNPS_CH : FB_TAX_CH; debtAcc = debtFor(chargeAcc, own); }
+        else { chargeAcc = own || FB_CNPS_CH; debtAcc = debtFor(chargeAcc, /^664/.test(chargeAcc) ? cnpsPat : etatPat); }
         addD(chargeAcc, l.employer); addC(debtAcc, l.employer);
       }
     }

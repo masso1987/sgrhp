@@ -9778,7 +9778,7 @@ async function billingContractModal(cid) {
         <div><label>N° client (n° de facture)</label><input id="ccSeq" value="${esc(c.invoiceSeqPrefix||"029")}" placeholder="ex. 029" title="Ce numéro identifie le client dans le n° de facture: séquence/N°client/mois/année (ex. 00001/029/09/2026)"></div>
         <div><label>Délai de paiement (jours d'échéance)</label>${(()=>{const cur=(c.paymentTermDays!=null&&c.paymentTermDays!=="")?Number(c.paymentTermDays):"";const opts=[30,45,60,90,100,120];const isC=cur!==""&&!opts.includes(cur);return `<select id="ccTerm" onchange="ccTermChanged()" style="margin:0"><option value="" ${cur===""?"selected":""}>-</option>${opts.map(d=>`<option value="${d}" ${cur===d?"selected":""}>${d} jours</option>`).join("")}<option value="__custom" ${isC?"selected":""}>Autre…</option></select> <input id="ccTermCustom" type="number" min="0" placeholder="jours" style="width:78px;margin:0 0 0 6px;${isC?"":"display:none"}" value="${isC?cur:""}">`;})()}</div>
         <div><label>Journal (compta)</label><input id="ccJournal" value="${esc(c.journalId||"")}" placeholder="ex. SOLEVO PRESTATIONS"></div>
-        <div><label>Compte GL par défaut</label><input id="ccAcct2" value="${esc(c.defaultAccount||"701100")}"></div>
+        <div><label>Compte GL par défaut</label><input id="ccAcct2" value="${esc(c.defaultAccount||"")}" placeholder="vide = compte de vente de la société"></div>
       </div>
       <b style="font-size:12px;color:var(--muted)">COMPOSANTS ACTIFS</b>
       <div class="grid2" style="margin-top:4px">${comps.map(cp => `<label class="chk"><input type="checkbox" data-comp="${cp.code}" ${active.has(cp.code) ? "checked" : ""}><span>${esc(cp.label)} <span class="tag gray">${cp.stage}</span></span></label>`).join("")}</div>
@@ -10275,7 +10275,7 @@ function billLineSet(ctx, i, f, v) { const l = billLineArr(ctx)[i]; l[f] = (f ==
 function billLineDel(ctx, i) { billLineArr(ctx).splice(i, 1); billLineRerender(ctx); }
 function billLineAdd(ctx, type) {
   const arr = billLineArr(ctx);
-  arr.push(type === "product" ? { id: "iln" + Date.now(), type: "product", label: "", description: "", qty: 1, pu: 0, taxRate: 0.1925, account: "701100" } : { id: "iln" + Date.now(), type, label: "" });
+  arr.push(type === "product" ? { id: "iln" + Date.now(), type: "product", label: "", description: "", qty: 1, pu: 0, taxRate: 0.1925, account: "" } : { id: "iln" + Date.now(), type, label: "" });
   billLineRerender(ctx);
 }
 function billLineDragStart(ctx, i) { _dragCtx = ctx; _dragI = i; }
@@ -10291,7 +10291,7 @@ function billLineRowHtml(l, i, ctx) {
       <input value="${esc(l.description || "")}" oninput="billLineSet('${ctx}',${i},'description',this.value)" placeholder="Description (optionnel)" style="margin:2px 0 0;font-size:12px;min-width:170px"></td>
     <td><input type="number" value="${l.qty != null ? l.qty : 1}" oninput="billLineSet('${ctx}',${i},'qty',this.value)" style="margin:0;max-width:56px"></td>
     <td><input type="number" value="${l.pu || 0}" oninput="billLineSet('${ctx}',${i},'pu',this.value)" style="margin:0;max-width:104px"></td>
-    <td><input value="${esc(l.account || "701100")}" oninput="billLineSet('${ctx}',${i},'account',this.value)" style="margin:0;max-width:76px" title="Compte comptable"></td>
+    <td><input value="${esc(l.account || "")}" oninput="billLineSet('${ctx}',${i},'account',this.value)" style="margin:0;max-width:76px" title="Compte comptable"></td>
     <td style="text-align:right;white-space:nowrap" id="${ctx}amt${i}">${fCFA(amt)}</td>
     <td><button class="btn ghost sm" onclick="billLineDel('${ctx}',${i})">Fermer</button></td></tr>`;
 }
@@ -10410,7 +10410,7 @@ async function invoiceOpen(id) {
       <div><label>Jours d'échéance</label>${invTermSelect(INV_EDIT.termDays)}</div>
       <div><label>Date d'échéance ${INV_EDIT.receiptConfirmed ? "(depuis réception)" : "(prévis. - court dès réception client)"}</label><input id="ivDue" type="date" value="${esc(INV_EDIT.dueDate || "")}" title="Calculée à partir de la date de réception/comptabilisation par le client + les jours d'échéance. L'alerte se déclenche à cette date."></div>
       <div><label>Journal</label><input id="ivJournal" value="${esc(INV_EDIT.journalId || "")}"></div>
-      <div><label>Compte GL</label><input id="ivAcct" value="${esc(INV_EDIT.account || "701100")}"></div>
+      <div><label>Compte GL</label><input id="ivAcct" value="${esc(INV_EDIT.account || "")}" placeholder="vide = compte du contrat"></div>
       <div><label title="Le client retient la TVA à la source (net à payer = HT − IS)">TVA retenue à la source</label><select id="ivTvaRet" onchange="INV_EDIT.tvaWithheld=this.value==='1';invRenderTotals()"><option value="0" ${!INV_EDIT.tvaWithheld ? "selected" : ""}>Non</option><option value="1" ${INV_EDIT.tvaWithheld ? "selected" : ""}>Oui</option></select></div>
       <div><label>IS retenue %</label><input id="ivIS" type="number" step="0.1" value="${((INV_EDIT.isRate||0)*100)}" oninput="INV_EDIT.isRate=(Number(this.value)||0)/100;invRenderTotals()" title="0 = pas d'IS"></div>
       <div><label>Annexe liée (comparaison)</label><select id="ivAnnexe">${`<option value="">-</option>` + sheets.filter(s =>s.contractId === INV_EDIT.contractId).map(s => `${opt(s.id, INV_EDIT.annexeSheetId)}${esc(s.period)} - HT ${fCFA(s.HT)}</option>`).join("")}</select></div>
@@ -12239,7 +12239,10 @@ async function acctBudgetImportCommit(){
 }
 
 /* ---- Comptabilité : Comptes tiers (clients 411 / fournisseurs 401) ---- */
+// Compte collectif proposé pour un tiers : l’ancien numéro si la société l’a, sinon celui du plan SYSCOHADA.
+function _tpCollDefault(kind){ const have=new Set((window.ACCT_ACCOUNTS||[]).map(a=>String(a.number))); const C={fournisseur:["401110","4011"],client:["411100","4111"],salarie:["421000","4221"]}[kind]; if(!C) return ""; return C.find(n=>have.has(n))||C[C.length-1]; }
 async function acctTiersView(){
+  try{ await acctLoadRefs(); }catch(e){}
   const filt = window._acctTiersFilt || "all";
   const [usage, ref] = await Promise.all([
     api("/accounting/third-parties-usage").catch(()=>[]),
@@ -12277,16 +12280,16 @@ async function acctTiersView(){
 }
 function acctTiersModal(code){
   const ref = window._acctTPREF || [];
-  const t = code ? (ref.find(x=>x.code===code) || {code, name:"", kind:"client"}) : {code:"", name:"", kind:"client", collectiveAccount:"411100"};
+  const t = code ? (ref.find(x=>x.code===code) || {code, name:"", kind:"client"}) : {code:"", name:"", kind:"client", collectiveAccount:_tpCollDefault("client")};
   const existing = code ? ref.find(x=>x.code===code) : null;
   const bg=document.createElement("div"); bg.className="modal-bg";
   const kOpt=(v,l)=>`<option value="${v}" ${t.kind===v?'selected':''}>${l}</option>`;
   bg.innerHTML=`<div class="modal" style="width:580px"><h3 style="margin:0 0 8px">${existing?'Modifier':'Nouveau'} tiers</h3>
     <div class="grid2">
       <div><label>Code tiers</label><input id="tpCode" value="${esc(t.code||'')}" ${existing?'disabled':''} placeholder="ex. SOLEVO"></div>
-      <div><label>Type</label><select id="tpKind" onchange="var c=document.getElementById('tpColl');if(c&&!c._touched)c.value=({fournisseur:'401110',client:'411100',salarie:'421000',autre:''})[this.value]||''">${kOpt('client','Client (411)')}${kOpt('fournisseur','Fournisseur (401)')}${kOpt('salarie','Salarié (42)')}${kOpt('autre','Autre')}</select></div>
+      <div><label>Type</label><select id="tpKind" onchange="var c=document.getElementById('tpColl');if(c&&!c._touched)c.value=_tpCollDefault(this.value)">${kOpt('client','Client (411)')}${kOpt('fournisseur','Fournisseur (401)')}${kOpt('salarie','Salarié (42)')}${kOpt('autre','Autre')}</select></div>
       <div style="grid-column:1/3"><label>Nom / raison sociale</label><input id="tpName" value="${esc(t.name||'')}"></div>
-      <div><label>Compte collectif</label><input id="tpColl" value="${esc(t.collectiveAccount|| ({fournisseur:'401110',client:'411100',salarie:'421000'})[t.kind] || '411100')}" oninput="this._touched=true"></div>
+      <div><label>Compte collectif</label><input id="tpColl" value="${esc(t.collectiveAccount|| _tpCollDefault(t.kind) || _tpCollDefault("client"))}" oninput="this._touched=true"></div>
       <div><label>Conditions règlement</label><input id="tpTerms" value="${esc(t.terms||'')}" placeholder="ex. 30 j fin de mois"></div>
       <div><label>Abrégé</label><input id="tpAbr" value="${esc(t.abrege||'')}"></div>
       <div><label>Qualité</label><input id="tpQual" value="${esc(t.qualite||'')}"></div>
