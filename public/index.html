@@ -11520,20 +11520,24 @@ async function acctCleanupUnnamed(){
     alert(done); acctPlanView();
   }catch(e){ alert(e.message); }
 }
-async function acctPlanView() {
-  const [accs, jrs, taxes] = await Promise.all([api("/accounting/accounts"), api("/accounting/journals"), api("/accounting/taxes")]);
+async function acctPlanView(cached) {
+  // Pagination : changer de page réutilise les données déjà chargées (pas de nouvel appel serveur).
+  registerPager("acctplan", () => acctPlanView(true), 50);
+  if (!(cached === true && window._acctPlanData)) window._acctPlanData = await Promise.all([api("/accounting/accounts"), api("/accounting/journals"), api("/accounting/taxes")]);
+  const [accs, jrs, taxes] = window._acctPlanData;
   ACCT_ACCOUNTS = accs; ACCT_JOURNALS = jrs; ACCT_TAXES = taxes;
   const flt = window._acctPlanF || "actifs";
   const q = (window._acctPlanQ || "").toLowerCase();
   let rows = accs.filter(a =>flt === "tous" ? true : flt === "sommeil" ? (a.active === false) : (a.active !== false));
   if (q) rows = rows.filter(a => (a.number + " " + (a.label || "")).toLowerCase().includes(q));
-  const seg = (v, l) => `<button class="btn ${flt === v ? 'p' : 'ghost'} sm" onclick="window._acctPlanF='${v}';acctPlanView()">${l}</button>`;
+  const seg = (v, l) => `<button class="btn ${flt === v ? 'p' : 'ghost'} sm" onclick="window._acctPlanF='${v}';PAGERS.acctplan.page=1;acctPlanView(true)">${l}</button>`;
+  const total = rows.length; rows = pageSlice("acctplan", rows);
   const natTag = (a) => `<span class="tag gray">${esc(a.nature || "")}</span>${a.type === "total" ? ' <span class="tag" style="background:#334155;color:#fff">total</span>' : ''}${a.reportANouveau ? ' <span class="tag" style="background:#0d9488;color:#fff" title="report à nouveau">RAN</span>' : ''}`;
   view.innerHTML = `<button class="btn ghost sm" onclick="go('acct')">← Comptabilité</button>
     <h1 style="margin-top:10px">Gestion des comptes généraux</h1>
     <div class="panel"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         ${seg('actifs','Actifs')} ${seg('sommeil','En sommeil')} ${seg('tous','Tous')}
-        <input placeholder="Rechercher n° / intitulé…" value="${esc(window._acctPlanQ||'')}" oninput="window._acctPlanQ=this.value" onkeydown="if(event.key==='Enter')acctPlanView()" style="margin:0;min-width:220px">
+        <input placeholder="Rechercher n° / intitulé…" value="${esc(window._acctPlanQ||'')}" oninput="window._acctPlanQ=this.value" onkeydown="if(event.key==='Enter'){PAGERS.acctplan.page=1;acctPlanView(true)}" style="margin:0;min-width:220px">
         <span style="flex:1"></span>
         <button class="btn ghost sm" onclick="acctCleanupUnnamed()" title="Supprimer les comptes sans intitulé réel (libellé vide ou égal au numéro)">Nettoyer comptes sans intitulé</button>
         <button class="btn p sm" onclick="acctAccountModal()">+ Compte</button></div>
@@ -11543,7 +11547,7 @@ async function acctPlanView() {
         <td style="white-space:nowrap"><button class="btn ghost sm" onclick='acctAccountModal(${JSON.stringify(a.id)})'>Modifier</button>
           <button class="btn ghost sm" onclick="acctAccountToggle('${a.id}',${a.active === false})">${a.active === false ? 'Réactiver' : 'Mettre en sommeil'}</button></td></tr>`).join("")
         : '<tr><td colspan="5" style="color:var(--muted)">Aucun compte pour ce filtre.</td></tr>'}
-      </table></div>
+      </table>${pagerHTML("acctplan", total)}</div>
     <div class="grid2">
       <div class="panel"><b>Journaux (${jrs.length})</b> <button class="btn ghost sm" style="float:right" onclick="go('acctjournals')">Gérer →</button>
         <table style="margin-top:8px"><tr><th>Code</th><th>Intitulé</th><th>Type</th></tr>
@@ -11807,7 +11811,7 @@ const _SN=n=>{ n=Math.round(Number(n)||0); return n?Math.abs(n).toLocaleString("
 /* Solde façon Sage : montant absolu + nature (D débiteur / C créditeur), jamais de signe négatif. */
 const fSolde=n=>{ n=Math.round(Number(n)||0); return n?fCFA(Math.abs(n))+(n>0?' D':' C'):'0'; };
 // Solde côté TIERS : pas de « D » (débiteur = cas normal d'un client). On ne marque que le créditeur « C ».
-const fSoldeTiers=n=>{ n=Math.round(Number(n)||0); return n?fCFA(Math.abs(n))+(n<0?' C':''):'0'; };
+const fSoldeTiers=n=>{ n=Math.round(Number(n)||0); return n?(n<0?'-':'')+fCFA(Math.abs(n)):'0'; };
 // --- Rendu BASE : Mouvements (cumulés) + Soldes ---
 function _balRenderBase(m){
   const lbl=m.lbl;
