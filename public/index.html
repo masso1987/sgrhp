@@ -2714,7 +2714,9 @@ if (LANG === "en") translateTree(document.getElementById("login"));
 if (TOKEN) {
   // The platform super-admin has no portfolios (the route is tenant-only and answers 403),
   // which used to bounce a SADM back to the login screen on every page refresh.
-  (ME && ME.role === "SADM" ? Promise.resolve([]) : api("/portfolios"))
+  // Les rôles « module » (RC comptable, RS stock, RP paie, RQ qualité) n'ont pas accès aux portefeuilles :
+  // le refus ne doit pas renvoyer à l'écran de connexion à chaque actualisation de la page.
+  (ME && ME.role === "SADM" ? Promise.resolve([]) : api("/portfolios").catch(e => { if (/Access denied|Accès refusé/i.test(e.message || "")) return []; throw e; }))
     .then(p => { PFS = p; boot(); })
     .catch(e => {
       // Expired token ->login screen (already handled). Anything else: show the
