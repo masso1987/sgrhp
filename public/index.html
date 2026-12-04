@@ -12824,8 +12824,10 @@ function acctImportView(){
       </div>
     </div>
     <div class="panel"><b style="font-size:12px;color:var(--muted)">IMPORT</b><div style="display:flex;gap:6px;margin:8px 0">${Object.keys(IMP_TYPES).map(seg).join("")}</div>
-      <div class="note">Chargez un fichier (FEC, CSV ou texte). Les colonnes standard FEC sont reconnues automatiquement. Séparateur détecté (tabulation / ; / ,), modifiable.</div>
-      <div style="margin:8px 0"><input type="file" id="impFile" accept=".txt,.csv,.tsv" onchange="acctImpFileChosen(this)"></div>
+      <div class="note">Chargez un fichier (Excel, FEC, CSV ou texte). Les colonnes standard sont reconnues automatiquement. Séparateur détecté (tabulation / ; / ,), modifiable.</div>
+      <div style="margin:8px 0"><input type="file" id="impFile" accept=".xlsx,.xls,.txt,.csv,.tsv" onchange="acctImpFileChosen(this)"></div>
+      ${t==='accounts'?`<label class="chk" style="display:flex;gap:6px;align-items:flex-start;margin:4px 0 8px;max-width:820px"><input type="checkbox" id="impReplace" ${window._IMPREPLACE?'checked':''} onchange="window._IMPREPLACE=this.checked" style="width:auto;margin:3px 0 0">
+        <span><b>Remplacer tout le plan comptable actuel</b> par celui du fichier. Les comptes absents du fichier sont supprimés, sauf ceux déjà utilisés (écritures, journaux, taxes, paie, tiers), qui sont conservés et listés.</span></label>`:''}
       <div id="impMapBox"></div></div>
     <div id="impPrevBox"></div>`;
 }
@@ -12836,6 +12838,21 @@ function acctSageExport(){
   acctPDF("/accounting/sage-entries-export"+qs, `ecritures_export_${from||"debut"}_${to||"fin"}.csv`);
 }
 function acctImpFileChosen(input){ const file=input.files&&input.files[0]; if(!file) return;
+  window._IMPXROWS=null;
+  if(/\.xlsx?$/i.test(file.name)){
+    const rx=new FileReader();
+    rx.onload=async()=>{ try{
+      const b64=String(rx.result).split(",")[1]||"";
+      const r=await api("/accounting/import/sheet-rows",{method:"POST",body:JSON.stringify({base64:b64})});
+      const rows=r.rows||[]; window._IMPXROWS=rows; window._IMPTEXT=""; window._IMPDELIM=";"; window._IMPNOHDR=false;
+      // ligne d'en-tête : la première qui ressemble à des titres de colonnes (Compte, Intitulé, Journal…)
+      const nrm=(x)=>String(x).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9]/g,"");
+      const kws=IMP_TYPES[window._imp.type].fields.flatMap(f=>f.kw);
+      const hi=rows.slice(0,30).findIndex(rw=>rw.filter(c=>{const v=nrm(c); return v&&kws.some(k=>v.includes(k));}).length>=1&&rw.filter(c=>String(c).trim()).length>=2);
+      window._IMPHR=hi>=0?hi:0; acctImpBuildMap();
+    }catch(e){ alert("Erreur : "+e.message); } };
+    rx.readAsDataURL(file); return;
+  }
   const rd=new FileReader();
   rd.onload=()=>{ window._IMPBUF=rd.result;
     let txt=new TextDecoder("utf-8").decode(window._IMPBUF);
@@ -12846,7 +12863,7 @@ function acctImpDecode(enc){ window._IMPENC=enc; try{ window._IMPTEXT=new TextDe
 function acctImpBuildMap(){
   const box=document.getElementById("impMapBox"); if(!box) return;
   const delim=window._IMPDELIM||bankGuessDelim(window._IMPTEXT||""); window._IMPDELIM=delim;
-  const rows=bankParseCSV(window._IMPTEXT||"", delim); window._IMPROWS=rows;
+  const rows=window._IMPXROWS||bankParseCSV(window._IMPTEXT||"", delim); window._IMPROWS=rows;
   const noHdr=!!window._IMPNOHDR; const hr=window._IMPHR||0;
   const maxCols=rows.reduce((m,r)=>Math.max(m,(r||[]).length),0);
   const headers = noHdr ? Array.from({length:maxCols},(_,i)=>"Colonne "+(i+1)) : (rows[hr]||[]);
@@ -12897,11 +12914,14 @@ async function acctImpDoImport(){
   const ep={entries:"/accounting/import/entries",accounts:"/accounting/import/accounts",tiers:"/accounting/import/tiers",balance:"/accounting/import/balance"}[type];
   if(type==='entries' && !await mmConfirm({message:data.length+" ligne(s) FEC seront regroupées en écritures et importées. Continuer ?",danger:false})) return;
   if(type==='balance' && !await mmConfirm({message:data.length+" compte(s) : une écriture d'à-nouveaux (reprise des soldes) sera générée. Continuer ?",danger:false})) return;
-  const body=type==='balance'?{rows:data,date:window._IMPDATE||""}:{rows:data};
+  const repl=type==='accounts'&&!!(document.getElementById("impReplace")||{}).checked;
+  if(repl && !await mmConfirm({message:"Le plan comptable actuel sera REMPLACÉ par les "+data.length+" ligne(s) du fichier.\nLes comptes absents du fichier seront supprimés, sauf ceux déjà utilisés (conservés).\nContinuer ?",danger:true})) return;
+  const body=type==='balance'?{rows:data,date:window._IMPDATE||""}:repl?{rows:data,replace:true}:{rows:data};
   try{ const r=await api(ep,{method:"POST",body:JSON.stringify(body)});
     let msg;
     if(type==='entries') msg=`${r.imported} écriture(s) importée(s) - ${r.duplicates} doublon(s) ignoré(s)`+ (r.unbalanced?` - ${r.unbalanced} non équilibrée(s) (mises en brouillon)`:'');
     else if(type==='balance') msg=`${r.accountsCreated} compte(s) créé(s) - écriture d'à-nouveaux de ${r.lines} ligne(s) - ${r.balanced?'équilibrée ('+fCFA(r.totalDebit)+')':'DÉSÉQUILIBRÉE - écart '+fCFA(r.ecart)+' (mise en brouillon)'}`;
+    else if(r.replaced) msg=`Plan comptable remplacé : ${r.total} compte(s) - ${r.created} créé(s), ${r.updated} mis à jour, ${r.deleted} supprimé(s)`+(r.kept&&r.kept.length?`\n${r.kept.length} ancien(s) compte(s) conservé(s) car déjà utilisé(s) : ${r.kept.map(k=>k.number).join(", ")}`:'');
     else msg=`${r.created} créé(s) - ${r.skipped} déjà présent(s)`;
     alert("Import terminé.\n"+msg);
     document.getElementById("impPrevBox").innerHTML=`<div class="panel"><b>Import terminé</b><div class="note" style="margin-top:4px">${esc(msg)}</div></div>`;

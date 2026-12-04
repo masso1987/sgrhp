@@ -1093,8 +1093,61 @@ function _ensureTiers(req,code,name,account){ if(!code) return; if(mine(db.acctT
   const acc=String(account||""); const kind=acc.startsWith("401")?"fournisseur":acc.startsWith("411")?"client":acc.startsWith("42")?"salarie":"";
   db.acctThirdParties.push(stamp({id:id("acc"),code:String(code),name:name||"",kind,collectiveAccount:acc,createdAt:new Date().toISOString()},req)); }
 
+/* Fichier Excel (.xlsx/.xls) -> lignes de la 1re feuille non vide, pour l'assistant d'import. */
+router.post("/import/sheet-rows", allow("RC", "ADM","CD"), (req,res)=>{
+  try {
+    const XLSX = require("xlsx"); const wb = XLSX.read(Buffer.from(String((req.body||{}).base64||""), "base64"), { type: "buffer" });
+    const name = wb.SheetNames.find(n => (XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: "" })||[]).some(r => r.some(c => String(c).trim()))) || wb.SheetNames[0];
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: "", raw: false }).map(r => r.map(c => String(c == null ? "" : c).trim()));
+    res.json({ sheet: name, sheets: wb.SheetNames, rows });
+  } catch (e) { res.status(400).json({ error: "Fichier Excel illisible." }); }
+});
+/** Comptes encore référencés (écritures, journaux, taxes, paie, tiers) : jamais supprimés. */
+function _referencedAccounts(req){
+  const u = _usedAccountSet(req);
+  for (const j of mine(db.acctJournals, req)) if (j.contraAccount) u.add(String(j.contraAccount));
+  for (const t of mine(db.acctTaxes, req)) if (t.account) u.add(String(t.account));
+  for (const m of mine(db.acctRubriqueMap, req)) if (m.account) u.add(String(m.account));
+  for (const t of mine(db.acctThirdParties, req)) if (t.collectiveAccount) u.add(String(t.collectiveAccount));
+  return u;
+}
+/* Remplacement complet du plan comptable par celui du fichier : les comptes du fichier sont créés
+   ou renommés ; les autres comptes sont supprimés, sauf ceux encore utilisés (conservés et listés). */
+function _replaceChart(req, rows){
+  const seen = new Map();
+  for (const r of rows) {
+    const num = String(r.number||"").replace(/\s/g, "").trim(); if (!/^\d+$/.test(num) || seen.has(num)) continue;
+    seen.set(num, { label: String(r.label||"").replace(/\s+/g, " ").trim(), nature: r.nature || "" });
+  }
+  const nums = [...seen.keys()];
+  const hasChild = (n) => nums.some(o => o !== n && o.startsWith(n));
+  const refs = _referencedAccounts(req);
+  let created = 0, updated = 0, deleted = 0; const kept = [];
+  for (const a of mine(db.acctAccounts, req)) {
+    const n = String(a.number);
+    if (seen.has(n)) continue;
+    if (refs.has(n)) { kept.push({ number: n, label: a.label || "" }); continue; }
+    const i = db.acctAccounts.indexOf(a); if (i >= 0) { db.acctAccounts.splice(i, 1); deleted++; }
+  }
+  const byNum = new Map(mine(db.acctAccounts, req).map(a => [String(a.number), a]));
+  for (const [num, r] of seen) {
+    const type = hasChild(num) ? "total" : "detail";
+    const label = r.label || num;
+    const ex = byNum.get(num);
+    if (ex) { ex.label = r.label || ex.label || num; ex.type = type; ex.nature = r.nature || _natureOf(num); ex.active = true; updated++; }
+    else { db.acctAccounts.push(stamp({ id: id("acc"), number: num, label, type, nature: r.nature || _natureOf(num), active: true, createdAt: new Date().toISOString() }, req)); created++; }
+  }
+  return { ok: true, replaced: true, created, updated, deleted, kept, total: seen.size };
+}
 router.post("/import/accounts", allow("RC", "ADM","CD"), (req,res)=>{
   seedAccounting(req.user.tenantId||"t1"); const tid=req.user.tenantId||"t1";
+  if ((req.body||{}).replace === true) {
+    const rows = Array.isArray(req.body.rows) ? req.body.rows : [];
+    if (!rows.length) return res.status(400).json({ error: "Aucun compte dans le fichier." });
+    const out = _replaceChart(req, rows); save();
+    audit(req.user, "REPLACED_CHART", "AcctAccounts", "", { created: out.created, updated: out.updated, deleted: out.deleted, kept: out.kept.length });
+    return res.json(out);
+  }
   const rows=Array.isArray((req.body||{}).rows)?req.body.rows:[]; let created=0, skipped=0;
   for(const r of rows){ const num=String(r.number||"").trim(); if(!num){skipped++;continue;}
     if(mine(db.acctAccounts,req).some(a=>String(a.number)===num)){ skipped++; continue; }
