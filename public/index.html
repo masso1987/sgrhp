@@ -1487,6 +1487,7 @@ const NAV = [
   { k: "ficheprix", label: "Fiche de Prix", sec: "Simulation", roles: ["ADM","CD","RJ","GPF"], grp: "rh" },
   { k: "salaryanalysis", label: "Analyse salariale", sec: "Simulation", roles: ["ADM","CD","RJ","GPF","RP"], grp: "rh" },
   { k: "expiring", label: "Alertes d’expiration", sec: "Suivi", roles: ["ADM","CD","RJ","GPF"], grp: "rh" },
+  { k: "inospointage", label: "Pointage (semaines & récap)", sec: "Pointage", roles: ["ADM","CD","RJ","GPF","RP"], tmodule: "payroll", flag: "inosPointage", grp: "rh" },
   { k: "bordereaux", label: "Bordereaux & contrôle paie", sec: "Contrôle paie", roles: ["ADM","CD","RJ","GPF","RP"], tmodule: "payroll", grp: "rh" },
   { k: "acomptes", label: "Acomptes sur salaire", sec: "Contrôle paie", roles: ["ADM","CD","RJ","GPF","RP"], tmodule: "payroll", grp: "rh" },
   { k: "bordfields", label: "Colonnes du bordereau", sec: "Contrôle paie", roles: ["ADM"], tmodule: "payroll", grp: "rh" },
@@ -1497,7 +1498,6 @@ const NAV = [
 
   { k: "payhome", label: "Tableau de bord", sec: "Pilotage", roles: ["ADM","CD","RJ","GPF"], module: "payroll", grp: "paie" },
   { k: "payroll", label: "Bulletins & traitements", sec: "Traitement", roles: ["ADM","CD","RJ","GPF"], module: "payroll", grp: "paie" },
-  { k: "inospointage", label: "Pointage (semaines & récap)", sec: "Traitement", roles: ["ADM","CD","RJ","GPF"], module: "payroll", flag: "inosPointage", grp: "paie" },
   { k: "payconfig", label: "Paramètres paie", sec: "Paramétrage", roles: ["ADM"], module: "payroll", grp: "paie" },
   { k: "payfiche", label: "Fiche individuelle", sec: "États", roles: ["ADM","CD","RJ","GPF"], module: "payroll", grp: "paie" },
   { k: "payetats", label: "Livre & états de paie", sec: "États", roles: ["ADM","CD","RJ","GPF"], module: "payroll", grp: "paie" },
@@ -7058,11 +7058,12 @@ async function inosPointageView(){
   const tr=!!d.transfer;
   const chip=(k,label,st)=>`<button class="btn ${tab===k?"p":"ghost"} sm" onclick="window._ipTab='${k}';inosPointageView()">${label} <span style="opacity:.85">${/VALID/.test(st||"")?"✓":""}</span></button>`;
   const tabs=d.weeks.map(w=>chip("w"+w.n,"S"+w.n+" ("+ipD(w.from).slice(0,5)+"–"+ipD(w.to).slice(0,5)+")",w.status)).join("")
-    +chip("recap","Récap des pointages",d.recap.status)+chip("pay","Récap pour la paie",d.pay.status)+chip("hist","Historique","");
+    +chip("recap","Récap des pointages",d.recap.status)+chip("pay","Récap pour la paie",d.pay.status)+chip("hist","Historique","")+(meHas(["ADM"])?chip("lh","Papier à en-tête",""):"");
   let body="";
   if(tab.startsWith("w")) body=ipWeekHtml(d, Number(tab.slice(1))||1, canEdit && !tr);
   else if(tab==="recap") body=ipRecapHtml(d, canEdit);
   else if(tab==="pay") body=ipPayHtml(d, canEdit);
+  else if(tab==="lh") body='<div class="panel" id="ipLh">Chargement…</div>';
   else body=`<div class="panel"><b>Historique</b>${d.history.length?`<table class="compact" style="margin-top:8px"><thead><tr><th>Date</th><th>Action</th><th>Par</th></tr></thead><tbody>${d.history.map(h=>`<tr><td>${esc(new Date(h.at).toLocaleString("fr-FR"))}</td><td>${esc(h.action)}</td><td>${esc(h.byName||"")}</td></tr>`).join("")}</tbody></table>`:'<div class="note">Aucune action.</div>'}</div>`;
   view.innerHTML=`<div class="adm-wrap">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h1 style="margin:0">Pointage du personnel permanent</h1>
@@ -7076,7 +7077,48 @@ async function inosPointageView(){
     ${body}
     <div class="err hidden" id="ipErr" style="margin-top:6px"></div>
   </div>`;
+  if(tab==="lh") ipLhLoad();
 }
+/* Papier à en-tête de la société : l'image (page A4 entière) est découpée ici en bande d'en-tête et bande de pied
+ * pour les documents paysage et Excel ; la page entière sert de fond aux documents portrait (récap des pointages). */
+async function ipLhLoad(){
+  const box=document.getElementById("ipLh"); if(!box) return;
+  let l=null; try{ l=await api("/inos-pointage/letterhead"); }catch(e){ box.innerHTML=`<div class="err">${esc(e.message)}</div>`; return; }
+  const c=(l&&l.crop)||{header:14,footerFrom:89,footerTo:97};
+  box.innerHTML=`<b>Papier à en-tête des documents de pointage</b>
+    <div class="note-inline" style="margin:4px 0 10px">Image JPEG/PNG de la page A4 du papier à en-tête (la même que dans les modèles Word du client). Elle sert de fond au récap des pointages (portrait) ; l'en-tête et le pied de page découpés ci-dessous habillent les semaines, le récap paie et les fichiers Excel.</div>
+    ${l?`<div class="note">En place depuis le ${esc(new Date(l.at).toLocaleString("fr-FR"))}${l.byName?" (par "+esc(l.byName)+")":""}.</div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin:8px 0"><div><div class="note-inline">En-tête</div><img src="${l.header}" style="max-width:420px;border:1px solid var(--border)"></div><div><div class="note-inline">Pied de page</div><img src="${l.footer}" style="max-width:420px;border:1px solid var(--border)"></div></div>`:'<div class="note">Aucun papier à en-tête : les documents portent seulement le nom de la société.</div>'}
+    <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:10px">
+      <div><label>${l?"Remplacer l'image":"Image du papier à en-tête"}</label><input type="file" id="ipLhFile" accept="image/jpeg,image/png" style="margin:0" onchange="ipLhFile(this)"></div>
+      <div><label>En-tête : haut de page → %</label><input type="number" id="ipLhH" value="${c.header}" min="3" max="40" style="margin:0;max-width:80px" oninput="ipLhPreview()"></div>
+      <div><label>Pied : de %</label><input type="number" id="ipLhF1" value="${c.footerFrom}" min="50" max="99" style="margin:0;max-width:80px" oninput="ipLhPreview()"></div>
+      <div><label>à %</label><input type="number" id="ipLhF2" value="${c.footerTo}" min="51" max="100" style="margin:0;max-width:80px" oninput="ipLhPreview()"></div>
+      ${l?'<button class="btn ghost sm" onclick="ipLhDelete()">Retirer</button>':""}</div>
+    <div id="ipLhPrev" style="margin-top:10px"></div>`;
+  window._ipLhImg=null;
+}
+function ipLhFile(inp){
+  const f=inp.files&&inp.files[0]; if(!f) return;
+  if(f.size>8e6) return alert("Image trop lourde (max 8 Mo)");
+  const rd=new FileReader(); rd.onload=()=>{ const im=new Image(); im.onload=()=>{ window._ipLhImg=im; ipLhPreview(); }; im.onerror=()=>alert("Image illisible"); im.src=rd.result; }; rd.readAsDataURL(f);
+}
+function ipLhCrop(im, y0, y1, maxW){
+  const sc=Math.min(1, maxW/im.width), w=Math.round(im.width*sc), sy=Math.round(im.height*y0), sh=Math.max(1,Math.round(im.height*(y1-y0)));
+  const cv=document.createElement("canvas"); cv.width=w; cv.height=Math.max(1,Math.round(sh*sc));
+  const g=cv.getContext("2d"); g.fillStyle="#fff"; g.fillRect(0,0,cv.width,cv.height); g.drawImage(im,0,sy,im.width,sh,0,0,cv.width,cv.height);
+  return cv.toDataURL("image/jpeg",0.88);
+}
+function ipLhPreview(){
+  const im=window._ipLhImg, out=document.getElementById("ipLhPrev"); if(!im||!out) return;
+  const h=Number(document.getElementById("ipLhH").value)/100, f1=Number(document.getElementById("ipLhF1").value)/100, f2=Number(document.getElementById("ipLhF2").value)/100;
+  if(!(h>0&&f1<f2&&f2<=1)) { out.innerHTML='<div class="err">Pourcentages invalides</div>'; return; }
+  window._ipLhOut={ full:ipLhCrop(im,0,1,1654), header:ipLhCrop(im,0,h,1654), footer:ipLhCrop(im,f1,f2,1654), crop:{header:h*100,footerFrom:f1*100,footerTo:f2*100} };
+  out.innerHTML=`<div style="display:flex;gap:16px;flex-wrap:wrap"><div><div class="note-inline">Aperçu en-tête</div><img src="${window._ipLhOut.header}" style="max-width:420px;border:1px solid var(--border)"></div><div><div class="note-inline">Aperçu pied de page</div><img src="${window._ipLhOut.footer}" style="max-width:420px;border:1px solid var(--border)"></div><div><div class="note-inline">Page entière</div><img src="${window._ipLhOut.full}" style="max-width:120px;border:1px solid var(--border)"></div></div>
+    <button class="btn p sm" style="margin-top:8px" onclick="ipLhSave()">Enregistrer le papier à en-tête</button>`;
+}
+async function ipLhSave(){ const o=window._ipLhOut; if(!o) return; try{ await api("/inos-pointage/letterhead",{method:"PUT",body:JSON.stringify(o)}); ipLhLoad(); }catch(e){ alert(e.message); } }
+async function ipLhDelete(){ if(!confirm("Retirer le papier à en-tête ? Les documents porteront seulement le nom de la société.")) return; try{ await api("/inos-pointage/letterhead",{method:"DELETE"}); ipLhLoad(); }catch(e){ alert(e.message); } }
 function ipExportBtns(doc,n){ const q=`'${doc}',${n||0}`; return `<span class="note-inline">Exporter</span><button class="btn ghost sm" onclick="ipExport(${q},'pdf')">PDF</button><button class="btn ghost sm" onclick="ipExport(${q},'docx')">Word</button><button class="btn ghost sm" onclick="ipExport(${q},'xlsx')">Excel</button>`; }
 function ipWeekHtml(d,n,canEdit){
   const w=d.weeks[n-1]; if(!w) return "";

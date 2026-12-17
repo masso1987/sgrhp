@@ -18,6 +18,7 @@ const H = require("../payroll/inosHours");
 const { render } = require("./inosDocs");
 
 if (!db.inosTimesheets) db.inosTimesheets = [];
+if (!db.inosLetterheads) db.inosLetterheads = [];   // papier à en-tête de la société (images, par tenant)
 
 const REGIME_ID = "preg_cvej7c9";   // régime INOS en production
 /** Régime INOS du tenant connecté, ou null : la société doit s'appeler « INOS … » ET avoir le régime INOS. */
@@ -90,6 +91,30 @@ function view(req, s, saved) {
     weeks: pw.weeks.map((w, i) => Object.assign({ n: w.n, from: w.from, to: w.to, days: w.days }, (s.weeks[i] || { status: "BROUILLON" }))),
     recap: s.recap, pay: s.pay, transfer: s.transfer, history: (s.history || []).slice(-30).reverse(), rows, codes: H.CODES, unpaidCodes: H.UNPAID };
 }
+
+/* ---- Papier à en-tête (images fournies par la société, jamais dans le dépôt) ----
+ * full : page entière (fond des documents portrait, comme les modèles Word du client)
+ * header / footer : bandes découpées dans le navigateur (documents paysage et Excel). */
+const IMG_RE = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
+const letterheadOf = (req) => mine(db.inosLetterheads, req)[0] || null;
+router.get("/letterhead", READ, (req, res) => {
+  const l = letterheadOf(req);
+  res.json(l ? { header: l.header, footer: l.footer, hasFull: !!l.full, crop: l.crop || null, at: l.at, byName: l.byName } : null);
+});
+router.put("/letterhead", allow("ADM"), (req, res) => {
+  const b = req.body || {};
+  for (const k of ["full", "header", "footer"]) if (!IMG_RE.test(String(b[k] || ""))) return res.status(400).json({ error: "Image invalide (" + k + ") : JPEG ou PNG attendu" });
+  if (String(b.full).length + String(b.header).length + String(b.footer).length > 6e6) return res.status(400).json({ error: "Images trop volumineuses (max ~4 Mo)" });
+  let l = letterheadOf(req);
+  if (!l) { l = stamp({ id: id("inlh") }, req); db.inosLetterheads.push(l); }
+  Object.assign(l, { full: b.full, header: b.header, footer: b.footer, crop: b.crop || null }, { by: req.user.id, byName: req.user.fullName || "", at: nowIso() });
+  save(); audit(req.user, "CONFIG_CHANGED", "InosLetterhead", l.id, { crop: l.crop });
+  res.json({ ok: true, at: l.at });
+});
+router.delete("/letterhead", allow("ADM"), (req, res) => {
+  const tid = tenantId(req); db.inosLetterheads = db.inosLetterheads.filter(x => (x.tenantId || "t1") !== tid); save();
+  audit(req.user, "CONFIG_CHANGED", "InosLetterhead", tid, { removed: true }); res.json({ ok: true });
+});
 
 router.get("/status", READ, (req, res) => {
   res.json({ regime: { id: req.inosRegime.id, name: req.inosRegime.name }, employees: employeesOf(req).length,
@@ -242,7 +267,8 @@ const fH = (h) => H.fmtH(h);
 function companyOf(req) {
   const t = (db.tenants || []).find(x => x.id === tenantId(req));
   let logo = ""; try { logo = ((require("./settings").settings(tenantId(req)) || {}).branding || {}).logo || ""; } catch (e) {}
-  return { name: (t && t.name) || "INOS SARL", logo };
+  const lh = letterheadOf(req);
+  return { name: (t && t.name) || "INOS SARL", logo, letterhead: lh ? { full: lh.full, header: lh.header, footer: lh.footer } : null };
 }
 function weekSpec(req, s, n) {
   const { pw, rows } = compute(req, s); const w = pw.weeks[n - 1]; if (!w) return null;
@@ -259,7 +285,7 @@ function weekSpec(req, s, n) {
     const cells = [].concat(...wk.days.map(d => !d ? ["", "", ""] : d.code ? [d.code, d.code, "0H"] : (d.in || d.out) ? [up(d.in), up(d.out), fH(d.hours)] : ["", "", ""]));
     return [String(r.n), r.name].concat(cells, [fH(wk.total), "", "", ""]);
   });
-  return { orientation: "landscape", company: co.name, logo: co.logo, title: `POINTAGE — SEMAINE ${n} (${dShort(w.from)} – ${dShort(w.to)})`, head, body,
+  return { orientation: "landscape", company: co.name, logo: co.logo, letterhead: co.letterhead, title: `POINTAGE — SEMAINE ${n} (${dShort(w.from)} – ${dShort(w.to)})`, head, body,
     colW: [2.2, 12].concat(new Array(21).fill(2.6), [4.5, 4, 4, 3]), legend: [LEGEND], signatures: ["SUPERVISOR", "H.O.D", "H.R"], sheet: "Semaine " + n };
 }
 const up = (t) => { const m = H.parseTime(t); return m == null ? String(t || "") : H.fmtTime(m); };
@@ -272,7 +298,7 @@ function recapSpec(req, s) {
   ];
   const body = rows.map(r => [String(r.n).padStart(2, "0"), r.name, r.position].concat(r.weeks.map(w => fH(w.total)), [fH(r.split.hours), "", ""]));
   const total = rows.reduce((a, r) => a + r.split.hours, 0);
-  return { orientation: "portrait", company: co.name, logo: co.logo, title: `RECAP DES POINTAGES DU MOIS DE ${MONTHS[m - 1]} ${y} DES PERMANENTS`, head, body,
+  return { orientation: "portrait", company: co.name, logo: co.logo, letterhead: co.letterhead, title: `RECAP DES POINTAGES DU MOIS DE ${MONTHS[m - 1]} ${y} DES PERMANENTS`, head, body,
     total: [[{ t: "TOTAL", cs: 3 + nw }, { t: fH(total) }, { t: "", cs: 2 }]],
     colW: [3, 16, 8].concat(new Array(nw).fill(4), [6, 8, 8]), legend: [pw.weeks.map(w => `S${w.n} = Semaine ${w.n}`).join("    ")], signatures: ["D.C.C", "H.O.D", "H.R"], sheet: "Recap" };
 }
@@ -286,7 +312,7 @@ function paySpec(req, s) {
   const n = (x) => x ? String(x).replace(".", ",") : "";
   const body = rows.map(r => [String(r.n).padStart(2, "0"), r.name, r.position, fH(r.split.hours), fH(r.split.normal), n(r.split.h120), n(r.split.h130), n(r.split.h140), n(r.split.h150), n(r.split.absenceDays)]);
   const sum = (k) => Math.round(rows.reduce((a, r) => a + r.split[k], 0) * 100) / 100;
-  return { orientation: "landscape", company: co.name, logo: co.logo, title: `RECAP POUR LA PAIE — ${MONTHS[m - 1]} ${y} (du ${dShort(s.start)} au ${dShort(s.end)})`, head, body,
+  return { orientation: "landscape", company: co.name, logo: co.logo, letterhead: co.letterhead, title: `RECAP POUR LA PAIE — ${MONTHS[m - 1]} ${y} (du ${dShort(s.start)} au ${dShort(s.end)})`, head, body,
     total: [[{ t: "TOTAL", cs: 3 }, fH(sum("hours")), fH(sum("normal")), n(sum("h120")), n(sum("h130")), n(sum("h140")), n(sum("h150")), n(sum("absenceDays"))]],
     colW: [3, 18, 10, 7, 7, 7, 7, 8, 8, 8],
     legend: ["Lundi–vendredi : 8 h normales par jour, au-delà 120 %. Samedi : 8 premières heures 120 %, au-delà 130 %. Poste de nuit (début entre 18h et 06h) : 140 %. Dimanche : 150 %.",

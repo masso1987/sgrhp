@@ -22,6 +22,22 @@ function layoutHead(head, ncols) {
   });
   return { occ, placed };
 }
+/** Image d'une data-URL : { buf, ext, w, h } (dimensions lues dans l'en-tête PNG/JPEG), ou null. */
+function img(dataUrl) {
+  const m = String(dataUrl || "").match(/^data:image\/(png|jpeg);base64,(.+)$/); if (!m) return null;
+  const buf = Buffer.from(m[2], "base64"); let w = 0, h = 0;
+  if (m[1] === "png") { w = buf.readUInt32BE(16); h = buf.readUInt32BE(20); }
+  else { for (let i = 2; i < buf.length - 9;) { if (buf[i] !== 0xFF) { i++; continue; } const mk = buf[i + 1], len = buf.readUInt16BE(i + 2);
+    if (mk >= 0xC0 && mk <= 0xCF && ![0xC4, 0xC8, 0xCC].includes(mk)) { h = buf.readUInt16BE(i + 5); w = buf.readUInt16BE(i + 7); break; } i += 2 + len; } }
+  return w && h ? { buf, ext: m[1] === "png" ? "png" : "jpeg", w, h } : null;
+}
+/** Papier à en-tête : page entière en fond (portrait) ou bandes haut/bas (paysage, Excel). */
+function letterhead(spec) {
+  const L = spec.letterhead || null; if (!L) return null;
+  const full = img(L.full), header = img(L.header), footer = img(L.footer);
+  if (!header && !full) return null;
+  return { full: spec.orientation !== "landscape" ? full : null, header, footer };
+}
 const rowCells = (row) => row.map(x => (x && typeof x === "object") ? x : { t: x == null ? "" : String(x) });
 
 /* ------------------------------ PDF ------------------------------ */
@@ -36,7 +52,22 @@ function toPdf(spec) {
   const xs = [X0]; spec.colW.forEach((w) => xs.push(xs[xs.length - 1] + (w / sumW) * W));
   const fs = spec.fontSize || (land ? 6.5 : 8);
   let y = 24;
+  const LH = letterhead(spec);
+  const PH = doc.page.height, PW = doc.page.width;
+  let top = 24, bottom = PH - 24 - 60;
+  // Habillage de chaque page : papier à en-tête (page entière ou bandes), sinon logo + raison sociale.
+  const decorate = () => {
+    if (!LH) return;
+    if (LH.full) { doc.image(LH.full.buf, 0, 0, { width: PW, height: PH }); top = PH * 0.145; bottom = PH * 0.875; return; }
+    let hh = 0, fh = 0;
+    if (LH.header) { const maxH = land ? 66 : 95; const w = Math.min(W, LH.header.w * maxH / LH.header.h); hh = w * LH.header.h / LH.header.w; doc.image(LH.header.buf, X0 + (W - w) / 2, 12, { width: w, height: hh }); }
+    if (LH.footer) { const maxH = land ? 30 : 40; const w = Math.min(W, LH.footer.w * maxH / LH.footer.h); fh = w * LH.footer.h / LH.footer.w; doc.image(LH.footer.buf, X0 + (W - w) / 2, PH - 10 - fh, { width: w, height: fh }); }
+    top = 12 + hh + 8; bottom = PH - 10 - fh - 12;
+  };
+  doc.on("pageAdded", decorate);
+  decorate(); y = top;
   const header = () => {
+    if (LH) return;
     if (spec.logo) { try { const b = Buffer.from(String(spec.logo).split(",")[1], "base64"); doc.image(b, X0, y, { fit: [70, 40] }); } catch (e) {} }
     doc.font("Helvetica-Bold").fontSize(11).text(spec.company || "", X0 + 80, y + 4, { width: W - 160, align: "center" });
     y += 46;
@@ -50,7 +81,10 @@ function toPdf(spec) {
   };
   header();
   doc.font("Helvetica-Bold").fontSize(10).text(spec.title, X0, y, { width: W, align: "center" }); y += 18;
-  const rh = fs * (land ? 2 : 2.3);
+  // Hauteur de ligne : réduite (jusqu'à 1,6 × la police) pour que tableau, légende et signatures tiennent sur une page.
+  const nRows = spec.head.length + spec.body.length + (spec.total || []).length;
+  const tail = 8 + (spec.legend || []).length * (fs + 6) + 10 + fs + 6;
+  const rh = Math.max(fs * 1.6, Math.min(fs * (land ? 2 : 2.3), (bottom - y - tail) / nRows));
   const drawHead = () => {
     const { placed } = layoutHead(spec.head, ncols);
     const hh = spec.head.map(() => rh);
@@ -62,10 +96,9 @@ function toPdf(spec) {
     y += hh.reduce((a, b) => a + b, 0);
   };
   drawHead();
-  const bottom = doc.page.height - 24 - 60;
   const drawRow = (row, bold) => {
     const cells = rowCells(row);
-    if (y + rh > bottom) { doc.addPage(); y = 24; drawHead(); }
+    if (y + rh > bottom) { doc.addPage(); y = top; drawHead(); }
     let c = 0;
     for (const cell of cells) { const cs = cell.cs || 1; drawCell(xs[c], xs[c + cs], y, rh, String(cell.t), bold || cell.bold, null); c += cs; }
     y += rh;
@@ -73,6 +106,7 @@ function toPdf(spec) {
   for (const row of spec.body) drawRow(row, false);
   for (const row of spec.total || []) drawRow(row, true);
   y += 8;
+  if (y + tail - 8 > bottom + 1) { doc.addPage(); y = top; }
   doc.font("Helvetica").fontSize(fs + 0.5);
   for (const l of spec.legend || []) { doc.text(l, X0, y, { width: W }); y += fs + 6; }
   y += 10;
@@ -123,12 +157,41 @@ function toDocx(spec) {
   const sig = (spec.signatures || []).length ? `<w:tbl><w:tblPr><w:tblW w:w="${tw}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${spec.signatures.map(() => `<w:gridCol w:w="${Math.floor(tw / spec.signatures.length)}"/>`).join("")}</w:tblGrid><w:tr>${spec.signatures.map((s) => `<w:tc><w:tcPr><w:tcW w:w="${Math.floor(tw / spec.signatures.length)}" w:type="dxa"/></w:tcPr>${p(s, true, "center", sz + 6)}</w:tc>`).join("")}</w:tr></w:tbl>` : "";
   const body = p(spec.company || "", true, "center", 24) + p("", false) + p(spec.title, true, "center", 22) + p("", false) + tbl + p("", false)
     + (spec.legend || []).map((l) => p(l, false, null, sz + 2)).join("") + p("", false) + sig;
+  // Papier à en-tête : image en fond de page (portrait, comme les modèles du client) ou bandes d'en-tête / pied de page.
+  const LH = letterhead(spec);
+  const EMU = 635; // 1 twip = 635 EMU
+  const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
+  const pic = (rid, cx, cy, n) => `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="entete${n}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+  const inline = (rid, im, maxWtw, maxHtw, n) => { let wt = maxWtw, ht = wt * im.h / im.w; if (ht > maxHtw) { ht = maxHtw; wt = ht * im.w / im.h; } const cx = Math.round(wt * EMU), cy = Math.round(ht * EMU);
+    return `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${n}" name="entete${n}"/>${pic(rid, cx, cy, n)}</wp:inline></w:drawing></w:r></w:p>`; };
+  const parts = []; // { name, xml, rel: { rid, target } }
+  let mTop = mar, mBot = mar, hdrRef = "";
+  if (LH && LH.full) {
+    const cx = Math.round(pageW * EMU), cy = Math.round(pageH * EMU);
+    parts.push({ kind: "header", im: LH.full, xml: `<w:hdr ${NS}><w:p><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251658240" behindDoc="1" locked="1" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="901" name="entete901"/>${pic("rIdImg", cx, cy, 901)}</wp:anchor></w:drawing></w:r></w:p></w:hdr>` });
+    mTop = Math.round(pageH * 0.145); mBot = Math.round(pageH * 0.125);
+  } else if (LH) {
+    if (LH.header) { const maxH = land ? 1320 : 1900; parts.push({ kind: "header", im: LH.header, xml: `<w:hdr ${NS}>${inline("rIdImg", LH.header, tw, maxH, 902)}</w:hdr>` }); mTop = Math.min(maxH, Math.round(tw * LH.header.h / LH.header.w)) + 300 + 200; }
+    if (LH.footer) { const maxH = land ? 600 : 800; parts.push({ kind: "footer", im: LH.footer, xml: `<w:ftr ${NS}>${inline("rIdImg", LH.footer, tw, maxH, 903)}</w:ftr>` }); mBot = Math.min(maxH, Math.round(tw * LH.footer.h / LH.footer.w)) + 200 + 200; }
+  }
+  const rels = parts.map((p, i) => Object.assign(p, { rid: "rIdHF" + (i + 1), file: p.kind + (i + 1) + ".xml", media: "lh" + (i + 1) + "." + (p.im.ext === "png" ? "png" : "jpeg") }));
+  hdrRef = rels.map(p => `<w:${p.kind}Reference w:type="default" r:id="${p.rid}"/>`).join("");
+  const bodyHead = LH ? "" : p(spec.company || "", true, "center", 24) + p("", false);
+  const body2 = body.replace(p(spec.company || "", true, "center", 24) + p("", false), bodyHead);
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="${pageW}" w:h="${pageH}"${land ? ' w:orient="landscape"' : ""}/><w:pgMar w:top="${mar}" w:right="${mar}" w:bottom="${mar}" w:left="${mar}" w:header="300" w:footer="300" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${body2}<w:sectPr>${hdrRef}<w:pgSz w:w="${pageW}" w:h="${pageH}"${land ? ' w:orient="landscape"' : ""}/><w:pgMar w:top="${mTop}" w:right="${mar}" w:bottom="${mBot}" w:left="${mar}" w:header="300" w:footer="200" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   const zip = new PizZip();
-  zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);
+  zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>${rels.map(p => `<Override PartName="/word/${p.file}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${p.kind}+xml"/>`).join("")}</Types>`);
   zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
   zip.file("word/document.xml", documentXml);
+  if (rels.length) {
+    zip.file("word/_rels/document.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.map(p => `<Relationship Id="${p.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${p.kind}" Target="${p.file}"/>`).join("")}</Relationships>`);
+    for (const p of rels) {
+      zip.file("word/" + p.file, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + p.xml);
+      zip.file("word/_rels/" + p.file + ".rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${p.media}"/></Relationships>`);
+      zip.file("word/media/" + p.media, p.im.buf);
+    }
+  }
   return Promise.resolve(zip.generate({ type: "nodebuffer" }));
 }
 
@@ -143,8 +206,13 @@ async function toXlsx(spec) {
   const thin = { style: "thin" }, B = { top: thin, left: thin, bottom: thin, right: thin };
   const font = { name: "Calibri", size: land ? 8 : 10 };
   let r = 1;
-  if (spec.logo) { try { const m = String(spec.logo).match(/^data:image\/(png|jpeg);base64,(.*)$/); if (m) { const imgId = wb.addImage({ base64: m[2], extension: m[1] }); ws.addImage(imgId, { tl: { col: 0, row: 0 }, ext: { width: 90, height: 45 } }); } } catch (e) {} }
-  ws.mergeCells(r, 1, r, ncols); Object.assign(ws.getCell(r, 1), { value: spec.company || "" }); ws.getCell(r, 1).font = { bold: true, size: 13 }; ws.getCell(r, 1).alignment = { horizontal: "center" }; ws.getRow(r).height = 36; r += 2;
+  const LH = letterhead(Object.assign({}, spec, { orientation: "landscape" })); // Excel : toujours les bandes
+  const totalPx = spec.colW.reduce((a, w) => a + Math.max(3, w * 1.1) * 7, 0);
+  const placeBand = (im, row, maxH) => { let w = Math.min(totalPx, im.w * maxH / im.h); const h = w * im.h / im.w; const id = wb.addImage({ buffer: im.buf, extension: im.ext });
+    ws.getRow(row).height = h * 0.75 + 4; ws.addImage(id, { tl: { col: Math.max(0, (totalPx - w) / 2 / (totalPx / ncols)), row: row - 1 }, ext: { width: w, height: h } }); };
+  if (LH && LH.header) { placeBand(LH.header, r, land ? 110 : 120); r += 2; }
+  else if (spec.logo) { try { const m = String(spec.logo).match(/^data:image\/(png|jpeg);base64,(.*)$/); if (m) { const imgId = wb.addImage({ base64: m[2], extension: m[1] }); ws.addImage(imgId, { tl: { col: 0, row: 0 }, ext: { width: 90, height: 45 } }); } } catch (e) {} }
+  if (!(LH && LH.header)) { ws.mergeCells(r, 1, r, ncols); Object.assign(ws.getCell(r, 1), { value: spec.company || "" }); } if (!(LH && LH.header)) { ws.getCell(r, 1).font = { bold: true, size: 13 }; ws.getCell(r, 1).alignment = { horizontal: "center" }; ws.getRow(r).height = 36; r += 2; }
   ws.mergeCells(r, 1, r, ncols); ws.getCell(r, 1).value = spec.title; ws.getCell(r, 1).font = { bold: true, size: 11 }; ws.getCell(r, 1).alignment = { horizontal: "center", wrapText: true }; ws.getRow(r).height = 20; r += 1;
   const { placed, occ } = layoutHead(spec.head, ncols);
   const r0 = r;
@@ -175,6 +243,7 @@ async function toXlsx(spec) {
   r++;
   const sigs = spec.signatures || [];
   if (sigs.length) { const step = Math.floor(ncols / sigs.length); sigs.forEach((s, i) => { const c = 1 + i * step; ws.mergeCells(r, c, r, Math.min(ncols, c + step - 1)); const x = ws.getCell(r, c); x.value = s; x.font = { bold: true, size: 11 }; x.alignment = { horizontal: "center" }; }); }
+  if (LH && LH.footer) placeBand(LH.footer, r + 3, 50);
   ws.pageSetup.printTitlesRow = `${r0}:${r0 + spec.head.length - 1}`;
   return wb.xlsx.writeBuffer().then((b) => Buffer.from(b));
 }
