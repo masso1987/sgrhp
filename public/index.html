@@ -7163,9 +7163,9 @@ function ipPayHtml(d,canEdit){
       ${canEdit&&val&&!d.transfer?`<button class="btn p sm" onclick="ipTransfer()">Transférer en paie</button>`:""}
       ${canEdit&&d.transfer?`<button class="btn ghost sm" onclick="ipUntransfer()">Annuler le transfert</button>`:""}</div>
     <div class="note-inline" style="margin-bottom:6px">Lun–ven : 8 h normales/jour, au-delà 120 % · Samedi : 8 premières h 120 %, au-delà 130 % · Poste de nuit (début 18h–06h) : 140 % · Dimanche : 150 % · le taux le plus élevé l'emporte. Absences non payées : AB, SD, P.</div>
-    <table class="compact"><thead><tr><th>N°</th><th>Nom</th><th>Total h</th><th>Normales</th><th>120 % (1083)</th><th>130 % (1088)</th><th>140 % nuit (1092)</th><th>150 % dim. (1096)</th><th>Jours d'absence</th></tr></thead>
-    <tbody>${d.rows.map(r=>`<tr><td>${String(r.n).padStart(2,"0")}</td><td>${esc(r.name)}</td><td>${ipH(r.split.hours)}</td><td>${ipN(r.split.normal)}</td><td>${ipN(r.split.h120)}</td><td>${ipN(r.split.h130)}</td><td>${ipN(r.split.h140)}</td><td>${ipN(r.split.h150)}</td><td>${ipN(r.split.absenceDays)}</td></tr>`).join("")}
-    <tr style="font-weight:700"><td colspan="2">TOTAL</td><td>${ipH(s("hours"))}</td><td>${ipN(s("normal"))}</td><td>${ipN(s("h120"))}</td><td>${ipN(s("h130"))}</td><td>${ipN(s("h140"))}</td><td>${ipN(s("h150"))}</td><td>${ipN(s("absenceDays"))}</td></tr></tbody></table>
+    <table class="compact"><thead><tr><th>N°</th><th>Nom</th><th>Total h</th><th>Normales</th><th>120 % (1083)</th><th>130 % (1088)</th><th>140 % nuit (1092)</th><th>150 % dim. (1096)</th><th>Jours d'absence</th><th title="Heures normales + 8 h par jour de congé (C) ou de maladie (M), plafond 176 h">Heures payées</th><th title="Salaire de base payé au prorata des heures payées : 176 h = mois complet (30 jours)">Jours payés (h ÷ 176)</th></tr></thead>
+    <tbody>${d.rows.map(r=>`<tr><td>${String(r.n).padStart(2,"0")}</td><td>${esc(r.name)}</td><td>${ipH(r.split.hours)}</td><td>${ipN(r.split.normal)}</td><td>${ipN(r.split.h120)}</td><td>${ipN(r.split.h130)}</td><td>${ipN(r.split.h140)}</td><td>${ipN(r.split.h150)}</td><td>${ipN(r.split.absenceDays)}</td><td>${ipN(r.pay.paidHours)}</td><td>${ipN(Math.round(r.pay.paidDays*100)/100)}</td></tr>`).join("")}
+    <tr style="font-weight:700"><td colspan="2">TOTAL</td><td>${ipH(s("hours"))}</td><td>${ipN(s("normal"))}</td><td>${ipN(s("h120"))}</td><td>${ipN(s("h130"))}</td><td>${ipN(s("h140"))}</td><td>${ipN(s("h150"))}</td><td>${ipN(s("absenceDays"))}</td><td></td><td></td></tr></tbody></table>
     ${d.transfer?`<div class="note" style="margin-top:8px">Transféré : ${d.transfer.elementIds.length} élément(s) de paie créés${d.transfer.replaced&&d.transfer.replaced.length?`, ${d.transfer.replaced.length} saisie(s) manuelle(s) remplacée(s)`:""}. Les bulletins déjà calculés de la période ont été recalculés.</div>`:""}</div>`;
 }
 const IP_CODES=["R","AB","C","M","P","SD"];
@@ -7205,7 +7205,7 @@ async function ipTransfer(){
   const sum=(c)=>hs.filter(x=>x.code===c).reduce((a,x)=>a+x.hours,0);
   let msg=`Transférer en paie (${per}) :\n- 1083 (20 %) : ${ipN(sum("1083"))||0} h\n- 1088 (30 %) : ${ipN(sum("1088"))||0} h\n- 1092 (40 % nuit) : ${ipN(sum("1092"))||0} h\n- 1096 (50 % dim.) : ${ipN(sum("1096"))||0} h\n- Absences : ${ab.reduce((a,x)=>a+x.days,0)} jour(s) sur ${ab.length} salarié(s)\n\n${pv.plan.length} élément(s) de paie seront créés.`;
   let replaceManual=false;
-  if(pv.conflicts.length){ msg+=`\n\nATTENTION : ${pv.conflicts.length} élément(s) d'heures sup./absence ont déjà été saisis à la main pour ce mois. Ils seront REMPLACÉS par le pointage.`; replaceManual=true; }
+  if(pv.conflicts.length){ msg+=`\n\nATTENTION : ${pv.conflicts.length} élément(s) d'heures sup., d'absence ou de jours payés ont déjà été saisis à la main pour ce mois. Ils seront REMPLACÉS par le pointage.`; replaceManual=true; }
   if(!confirm(msg)) return;
   try{ const r=await api("/inos-pointage/"+per+"/transfer",{method:"POST",body:JSON.stringify({replaceManual})}); alert(`Transfert effectué : ${r.created} élément(s) créé(s)${r.replaced?`, ${r.replaced} remplacé(s)`:""}${r.recomputed?`, ${r.recomputed} bulletin(s) recalculé(s)`:""}.`); inosPointageView(); }catch(e){ alert(e.message); }
 }
