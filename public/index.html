@@ -7071,6 +7071,7 @@ async function inosPointageView(){
     <div class="panel" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <label class="note-inline" style="margin:0">Mois de paie</label><input type="month" value="${period}" style="margin:0;max-width:160px" onchange="window._ipPeriod=this.value;inosPointageView()">
       <span>du <b>${ipD(d.start)}</b> au <b>${ipD(d.end)}</b> · ${d.rows.length} salarié(s)</span>
+      ${canEdit&&!tr?`<button class="btn ghost sm" onclick="document.getElementById('ipXls').click()" title="Feuilles de temps au format du client (une semaine par feuille) : ligne des jours « LUNDI 26/10/2026 », colonnes In / Out / t, un salarié par ligne">Importer un fichier Excel</button><input type="file" id="ipXls" accept=".xlsx,.xls,.xlsm" class="hidden" style="display:none" onchange="ipImport(this)">`:""}
       <span style="margin-left:auto">${tr?`<span class="tag green">Transféré en paie le ${esc(new Date(d.transfer.at).toLocaleDateString("fr-FR"))}</span>`:'<span class="tag gray">Non transféré en paie</span>'}</span></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">${tabs}</div>
     ${d.rows.length?"":'<div class="note">Aucun salarié rattaché au régime INOS (fiche salarié → régime de paie).</div>'}
@@ -7211,6 +7212,23 @@ async function ipTransfer(){
 async function ipUntransfer(){
   if(!confirm("Annuler le transfert ? Les éléments de paie créés par le pointage seront retirés et les saisies manuelles qu'il avait remplacées seront restaurées.")) return;
   try{ await api("/inos-pointage/"+window._ipPeriod+"/transfer",{method:"DELETE"}); inosPointageView(); }catch(e){ alert(e.message); }
+}
+/* Import Excel : aperçu (rien n'est écrit), puis import sur confirmation. Les jours vides du fichier ne changent rien. */
+async function ipImport(inp){
+  const f=inp.files&&inp.files[0]; inp.value=""; if(!f) return;
+  const per=window._ipPeriod; const fd=()=>{ const x=new FormData(); x.append("file",f); return x; };
+  let pv; try{ pv=await api("/inos-pointage/"+per+"/import?dryRun=1",{method:"POST",body:fd()}); }
+  catch(e){ let m=e.message; if(e.unknown&&e.unknown.length) m+="\n\nNoms non reconnus : "+e.unknown.join(", "); if(e.outside&&e.outside.length) m+="\nDates hors période : "+e.outside.join(", "); return alert(m); }
+  const s=pv.summary; const L=[`Fichier « ${s.file} » — période ${per}`, `${s.days} journée(s) lue(s) pour ${s.employees} salarié(s) ; ${s.changed} modifieront la saisie actuelle.`];
+  if(s.sheets&&s.sheets.length) L.push("Feuilles : "+s.sheets.map(x=>`${x.name} (${x.employees} sal.)`).join(", "));
+  if(s.unknown.length) L.push("\nNoms non reconnus (ignorés) : "+s.unknown.join(", "));
+  if(s.outside.length) L.push("Dates hors période (ignorées) : "+s.outside.join(", "));
+  if(s.lockedWeeks.length) L.push("Semaines validées (ignorées) : S"+s.lockedWeeks.join(", S"));
+  if(s.unreadable.length) L.push("Cellules illisibles : "+s.unreadable.slice(0,8).join(" ; ")+(s.unreadable.length>8?"…":""));
+  if(s.errors.length) L.push("Anomalies : "+s.errors.slice(0,8).join(" ; ")+(s.errors.length>8?"…":""));
+  if(!s.applied) return alert(L.join("\n")+"\n\nRien à importer.");
+  if(!confirm(L.join("\n")+"\n\nImporter ces "+s.applied+" journée(s) ?")) return;
+  try{ const r=await api("/inos-pointage/"+per+"/import",{method:"POST",body:fd()}); alert(`Import terminé : ${r.summary.applied} journée(s) enregistrée(s), ${r.summary.changed} modifiée(s).`); inosPointageView(); }catch(e){ alert(e.message); }
 }
 async function ipExport(doc,n,fmt){
   const url=`/api/inos-pointage/${window._ipPeriod}/export?doc=${doc}&n=${n||""}&format=${fmt}`;

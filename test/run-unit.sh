@@ -12,7 +12,8 @@ src/payroll/engine.siccacao.test.js \
 src/accounting/balanceModel.test.js \
 src/workflowConfig.test.js \
 src/attendanceTime.test.js \
-src/payroll/inosHours.test.js"
+src/payroll/inosHours.test.js \
+src/payroll/inosImport.test.js"
 
 fails=0
 for u in $UNITS; do

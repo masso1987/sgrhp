@@ -128,28 +128,60 @@ router.get("/:period", READ, (req, res) => {
 });
 
 /** Saisie : { cells: [{ employeeId, date, in, out, code }] } — une cellule vide efface le jour. */
-router.put("/:period/cells", WRITE, (req, res) => {
-  const p = req.params.period; if (!validPeriod(p)) return res.status(400).json({ error: "Période invalide" });
-  const list = Array.isArray(req.body && req.body.cells) ? req.body.cells : [];
-  if (!list.length) return res.status(400).json({ error: "Aucune cellule" });
+/** Écrit des cellules saisies (écran ou import Excel). opts.dryRun : ne modifie rien, compte seulement. */
+function applyCells(req, p, list, opts) {
+  opts = opts || {};
   const empIds = new Set(employeesOf(req).map(e => e.id));
   const pw = H.periodWeeks(p, 26);
   const weekOf = {}; pw.weeks.forEach(w => w.days.forEach(d => { if (d) weekOf[d] = w.n; }));
-  const s = sheetOf(req, p, true);
-  const errors = [];
+  const s = opts.dryRun ? (sheetOf(req, p, false) || blankSheet(req, p)) : sheetOf(req, p, true);
+  const errors = []; let applied = 0, changed = 0; const lockedWeeks = new Set();
   for (const c of list) {
     if (!empIds.has(c.employeeId)) { errors.push("Salarié hors régime INOS"); continue; }
     const wn = weekOf[c.date]; if (!wn) { errors.push(c.date + " hors période"); continue; }
-    if ((s.weeks[wn - 1] || {}).status === "VALIDÉE") { errors.push(`Semaine ${wn} validée : rouvrez-la pour la modifier`); continue; }
+    if ((s.weeks[wn - 1] || {}).status === "VALIDÉE") { if (!lockedWeeks.has(wn)) errors.push(`Semaine ${wn} validée : rouvrez-la pour la modifier`); lockedWeeks.add(wn); continue; }
     const code = String(c.code || "").trim().toUpperCase();
     const cell = code ? { code } : { in: String(c.in || "").trim(), out: String(c.out || "").trim() };
     const dh = H.dayHours(cell);
     if (dh.error && !(cell.in && !cell.out) && !(!cell.in && cell.out)) { errors.push(`${c.date} : ${dh.error}`); continue; }
+    const prev = (s.cells[c.employeeId] || {})[c.date];
+    if (JSON.stringify(prev || null) !== JSON.stringify(dh.empty ? null : cell)) changed++;
+    applied++;
+    if (opts.dryRun) continue;
     s.cells[c.employeeId] = s.cells[c.employeeId] || {};
     if (dh.empty) delete s.cells[c.employeeId][c.date]; else s.cells[c.employeeId][c.date] = cell;
   }
-  s.updatedAt = nowIso(); save();
-  res.json(Object.assign(view(req, s, true), { errors }));
+  if (!opts.dryRun) { s.updatedAt = nowIso(); save(); }
+  return { s, errors, applied, changed, lockedWeeks: [...lockedWeeks] };
+}
+router.put("/:period/cells", WRITE, (req, res) => {
+  const p = req.params.period; if (!validPeriod(p)) return res.status(400).json({ error: "Période invalide" });
+  const list = Array.isArray(req.body && req.body.cells) ? req.body.cells : [];
+  if (!list.length) return res.status(400).json({ error: "Aucune cellule" });
+  const r = applyCells(req, p, list);
+  res.json(Object.assign(view(req, r.s, true), { errors: r.errors }));
+});
+
+/* ---- Import Excel des feuilles de temps (disposition du client / de l'export Excel) ----
+ * ?dryRun=1 : aperçu (rien n'est écrit). Les jours vides du fichier ne modifient pas la saisie existante. */
+const xlsUpload = require("multer")({ storage: require("multer").memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
+router.post("/:period/import", WRITE, xlsUpload.single("file"), (req, res) => {
+  const p = req.params.period; if (!validPeriod(p)) return res.status(400).json({ error: "Période invalide" });
+  if (!req.file) return res.status(400).json({ error: "Fichier Excel manquant" });
+  if (!/\.(xlsx|xlsm|xls)$/i.test(req.file.originalname || "")) return res.status(400).json({ error: "Format attendu : Excel (.xlsx ou .xls)" });
+  const { start, end } = H.periodBounds(p, 26);
+  let parsed;
+  try { parsed = require("../payroll/inosImport").parseTimesheetWorkbook(req.file.buffer, employeesOf(req).map(e => ({ id: e.id, name: empName(e), matricule: e.matricule || "" })), (d) => d >= start && d <= end); }
+  catch (e) { return res.status(400).json({ error: "Fichier illisible : " + e.message }); }
+  if (!parsed.cells.length) return res.status(400).json({ error: "Aucune journée reconnue dans le fichier : vérifiez la ligne des jours (ex. « LUNDI 26/10/2026 ») et les noms des salariés.", unknown: parsed.unknown, outside: parsed.outside, sheets: parsed.sheets });
+  const dry = req.query.dryRun === "1" || req.query.dryRun === "true";
+  const r = applyCells(req, p, parsed.cells, { dryRun: dry });
+  const summary = { file: req.file.originalname, days: parsed.cells.length, applied: r.applied, changed: r.changed, employees: new Set(parsed.cells.map(c => c.employeeId)).size,
+    unknown: parsed.unknown, outside: parsed.outside, unreadable: parsed.bad.slice(0, 50), errors: r.errors.slice(0, 50), lockedWeeks: r.lockedWeeks, sheets: parsed.sheets };
+  if (dry) return res.json({ dryRun: true, summary });
+  log(r.s, req, `Import Excel « ${req.file.originalname} » : ${r.applied} journée(s), ${r.changed} modifiée(s)`); save();
+  audit(req.user, "INOS_POINTAGE_IMPORT", "InosTimesheet", r.s.id, { period: p, file: req.file.originalname, applied: r.applied, changed: r.changed });
+  res.json(Object.assign(view(req, r.s, true), { summary }));
 });
 
 /* ---- Circuit de validation ---- */
