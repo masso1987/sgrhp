@@ -1,0 +1,311 @@
+/**
+ * Pointage INOS (feuilles de temps hebdomadaires → récap des pointages → récap pour la paie → paie).
+ *
+ * Réservé à la société INOS SARL et à son régime de paie interne (« INOS — État de paie interne ») :
+ * toutes les routes répondent 404 pour toute autre société, et le menu n'apparaît que si /me renvoie
+ * le drapeau « inosPointage ». Aucune autre société n'est concernée.
+ *
+ * Circuit : saisie des semaines (In/Out ou code du jour) → validation de chaque semaine par le client →
+ * validation du récap des pointages → validation du récap pour la paie → transfert en éléments variables
+ * de paie (rubriques 1083 / 1088 / 1092 / 1096 + jours d'absence) via le même chemin que la saisie
+ * manuelle des éléments (payroll.createPayElement). Le transfert peut être annulé tant que la paie n'est pas clôturée.
+ */
+const router = require("express").Router();
+const { db, save, id, mine, stamp, tenantId } = require("../store");
+const { allow } = require("../rbac");
+const { audit } = require("../audit");
+const H = require("../payroll/inosHours");
+const { render } = require("./inosDocs");
+
+if (!db.inosTimesheets) db.inosTimesheets = [];
+
+const REGIME_ID = "preg_cvej7c9";   // régime INOS en production
+/** Régime INOS du tenant connecté, ou null : la société doit s'appeler « INOS … » ET avoir le régime INOS. */
+function inosRegime(req) {
+  const t = (db.tenants || []).find(x => x.id === tenantId(req));
+  if (!t || !/\bINOS\b/i.test(String(t.name || ""))) return null;
+  if (!((t.modules || []).includes("payroll"))) return null;
+  const regs = mine(db.payRegimes, req);
+  return regs.find(r => r.id === REGIME_ID) || regs.find(r => /^\s*INOS\b/i.test(String(r.name || ""))) || null;
+}
+
+const READ = allow("ADM", "RP", "GPF", "CD", "RJ");
+const WRITE = allow("ADM", "RP", "GPF");
+
+// Garde : invisible (404) hors INOS.
+router.use((req, res, next) => {
+  const reg = inosRegime(req);
+  if (!reg) return res.status(404).json({ error: "Introuvable" });
+  req.inosRegime = reg; next();
+});
+
+const MONTHS = ["JANVIER", "FÉVRIER", "MARS", "AVRIL", "MAI", "JUIN", "JUILLET", "AOÛT", "SEPTEMBRE", "OCTOBRE", "NOVEMBRE", "DÉCEMBRE"];
+const DAYS = ["LUNDI", "MARDI", "MERCREDI", "JEUDI", "VENDREDI", "SAMEDI", "DIMANCHE"];
+const validPeriod = (p) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(p || ""));
+const empName = (e) => `${String(e.lastName || "").toUpperCase()} ${e.firstName || ""}`.trim();
+const nowIso = () => new Date().toISOString();
+const who = (req) => ({ by: req.user.id, byName: req.user.fullName || req.user.email || "", at: nowIso() });
+
+function employeesOf(req) {
+  return mine(db.employees, req)
+    .filter(e => e.payRegimeId === req.inosRegime.id && String(e.status || "").toUpperCase() !== "ARCHIVED")
+    // Ordre de la feuille du client : matricule (ordre numérique), puis nom.
+    .sort((a, b) => String(a.matricule || "~").localeCompare(String(b.matricule || "~"), "fr", { numeric: true }) || empName(a).localeCompare(empName(b), "fr"));
+}
+function sheetOf(req, period, create) {
+  let s = mine(db.inosTimesheets, req).find(x => x.period === period);
+  if (!s && create) {
+    const pw = H.periodWeeks(period, 26);
+    s = stamp({ id: id("ints"), period, regimeId: req.inosRegime.id, startDay: 26, start: pw.start, end: pw.end,
+      weeks: pw.weeks.map(w => ({ n: w.n, status: "BROUILLON" })), cells: {}, recap: { status: "BROUILLON" }, pay: { status: "BROUILLON" },
+      transfer: null, history: [], createdAt: nowIso() }, req);
+    db.inosTimesheets.push(s);
+  }
+  return s;
+}
+const blankSheet = (req, period) => { const pw = H.periodWeeks(period, 26); return { period, start: pw.start, end: pw.end, weeks: pw.weeks.map(w => ({ n: w.n, status: "BROUILLON" })), cells: {}, recap: { status: "BROUILLON" }, pay: { status: "BROUILLON" }, transfer: null, history: [] }; };
+const log = (s, req, action, extra) => { s.history.push(Object.assign({ action }, who(req), extra || {})); if (s.history.length > 300) s.history = s.history.slice(-300); };
+
+/** Calcule tout : heures par jour, total par semaine, récap du mois, ventilation paie. */
+function compute(req, s) {
+  const pw = H.periodWeeks(s.period, s.startDay || 26);
+  const emps = employeesOf(req);
+  const rows = emps.map((e, i) => {
+    const ec = s.cells[e.id] || {};
+    const weeks = pw.weeks.map(w => {
+      const days = w.days.map(d => { if (!d) return null; const cell = ec[d] || null; const dh = H.dayHours(cell); return { date: d, in: cell && cell.in || "", out: cell && cell.out || "", code: dh.code || "", hours: dh.hours || 0, error: dh.error || null }; });
+      return { n: w.n, days, total: Math.round(days.reduce((a, d) => a + (d ? d.hours : 0), 0) * 100) / 100 };
+    });
+    const all = []; pw.weeks.forEach(w => w.days.forEach(d => { if (d) all.push({ date: d, cell: ec[d] || null }); }));
+    const split = H.splitDays(all);
+    const missing = all.filter(x => H.dayHours(x.cell).empty).length;
+    return { n: i + 1, employeeId: e.id, matricule: e.matricule || "", name: empName(e), position: String(e.position || "").toUpperCase(), weeks, split, missing };
+  });
+  return { pw, rows };
+}
+
+function view(req, s, saved) {
+  const { pw, rows } = compute(req, s);
+  return { saved, period: s.period, start: s.start, end: s.end, regime: { id: req.inosRegime.id, name: req.inosRegime.name },
+    weeks: pw.weeks.map((w, i) => Object.assign({ n: w.n, from: w.from, to: w.to, days: w.days }, (s.weeks[i] || { status: "BROUILLON" }))),
+    recap: s.recap, pay: s.pay, transfer: s.transfer, history: (s.history || []).slice(-30).reverse(), rows, codes: H.CODES, unpaidCodes: H.UNPAID };
+}
+
+router.get("/status", READ, (req, res) => {
+  res.json({ regime: { id: req.inosRegime.id, name: req.inosRegime.name }, employees: employeesOf(req).length,
+    sheets: mine(db.inosTimesheets, req).map(s => ({ period: s.period, weeks: s.weeks.map(w => w.status), recap: s.recap.status, pay: s.pay.status, transferred: !!s.transfer })).sort((a, b) => b.period.localeCompare(a.period)) });
+});
+
+router.get("/:period", READ, (req, res) => {
+  const p = req.params.period; if (!validPeriod(p)) return res.status(400).json({ error: "Période invalide (AAAA-MM)" });
+  const s = sheetOf(req, p, false);
+  res.json(view(req, s || blankSheet(req, p), !!s));
+});
+
+/** Saisie : { cells: [{ employeeId, date, in, out, code }] } — une cellule vide efface le jour. */
+router.put("/:period/cells", WRITE, (req, res) => {
+  const p = req.params.period; if (!validPeriod(p)) return res.status(400).json({ error: "Période invalide" });
+  const list = Array.isArray(req.body && req.body.cells) ? req.body.cells : [];
+  if (!list.length) return res.status(400).json({ error: "Aucune cellule" });
+  const empIds = new Set(employeesOf(req).map(e => e.id));
+  const pw = H.periodWeeks(p, 26);
+  const weekOf = {}; pw.weeks.forEach(w => w.days.forEach(d => { if (d) weekOf[d] = w.n; }));
+  const s = sheetOf(req, p, true);
+  const errors = [];
+  for (const c of list) {
+    if (!empIds.has(c.employeeId)) { errors.push("Salarié hors régime INOS"); continue; }
+    const wn = weekOf[c.date]; if (!wn) { errors.push(c.date + " hors période"); continue; }
+    if ((s.weeks[wn - 1] || {}).status === "VALIDÉE") { errors.push(`Semaine ${wn} validée : rouvrez-la pour la modifier`); continue; }
+    const code = String(c.code || "").trim().toUpperCase();
+    const cell = code ? { code } : { in: String(c.in || "").trim(), out: String(c.out || "").trim() };
+    const dh = H.dayHours(cell);
+    if (dh.error && !(cell.in && !cell.out) && !(!cell.in && cell.out)) { errors.push(`${c.date} : ${dh.error}`); continue; }
+    s.cells[c.employeeId] = s.cells[c.employeeId] || {};
+    if (dh.empty) delete s.cells[c.employeeId][c.date]; else s.cells[c.employeeId][c.date] = cell;
+  }
+  s.updatedAt = nowIso(); save();
+  res.json(Object.assign(view(req, s, true), { errors }));
+});
+
+/* ---- Circuit de validation ---- */
+const locked = (s) => !!s.transfer;
+router.post("/:period/weeks/:n/:action(validate|reopen)", WRITE, (req, res) => {
+  const p = req.params.period; if (!validPeriod(p)) return res.status(400).json({ error: "Période invalide" });
+  const s = sheetOf(req, p, true); const n = Number(req.params.n); const w = s.weeks[n - 1];
+  if (!w) return res.status(404).json({ error: "Semaine inconnue" });
+  if (req.params.action === "validate") {
+    const { rows } = compute(req, s);
+    const bad = rows.filter(r => r.weeks[n - 1].days.some(d => d && d.error)).map(r => r.name);
+    if (bad.length) return res.status(400).json({ error: "Heures incomplètes pour : " + bad.join(", ") });
+    const miss = rows.filter(r => r.weeks[n - 1].days.some(d => d && !d.code && !d.hours && !d.in)).map(r => r.name);
+    if (miss.length && !(req.body && req.body.force)) return res.status(409).json({ error: `Jours non renseignés pour ${miss.length} salarié(s) : ${miss.slice(0, 6).join(", ")}${miss.length > 6 ? "…" : ""}`, needForce: true });
+    Object.assign(w, { status: "VALIDÉE", validated: who(req), signatory: String((req.body && req.body.signatory) || "").slice(0, 120) });
+    log(s, req, "Semaine " + n + " validée");
+  } else {
+    if (locked(s)) return res.status(409).json({ error: "Déjà transféré en paie : annulez d'abord le transfert" });
+    Object.assign(w, { status: "BROUILLON", validated: null });
+    if (s.recap.status === "VALIDÉ") s.recap = { status: "BROUILLON" };
+    if (s.pay.status === "VALIDÉ") s.pay = { status: "BROUILLON" };
+    log(s, req, "Semaine " + n + " rouverte");
+  }
+  save(); audit(req.user, "INOS_POINTAGE", "InosTimesheet", s.id, { period: p, week: n, action: req.params.action });
+  res.json(view(req, s, true));
+});
+router.post("/:period/:stage(recap|pay)/:action(validate|reopen)", WRITE, (req, res) => {
+  const p = req.params.period; if (!validPeriod(p)) return res.status(400).json({ error: "Période invalide" });
+  const s = sheetOf(req, p, true); const st = req.params.stage;
+  if (req.params.action === "validate") {
+    if (st === "recap" && s.weeks.some(w => w.status !== "VALIDÉE")) return res.status(409).json({ error: "Toutes les semaines doivent être validées avant le récap" });
+    if (st === "pay" && s.recap.status !== "VALIDÉ") return res.status(409).json({ error: "Le récap des pointages doit être validé avant le récap pour la paie" });
+    s[st] = { status: "VALIDÉ", validated: who(req), signatory: String((req.body && req.body.signatory) || "").slice(0, 120) };
+    log(s, req, st === "recap" ? "Récap des pointages validé" : "Récap pour la paie validé");
+  } else {
+    if (locked(s)) return res.status(409).json({ error: "Déjà transféré en paie : annulez d'abord le transfert" });
+    s[st] = { status: "BROUILLON" }; if (st === "recap") s.pay = { status: "BROUILLON" };
+    log(s, req, st === "recap" ? "Récap des pointages rouvert" : "Récap pour la paie rouvert");
+  }
+  save(); audit(req.user, "INOS_POINTAGE", "InosTimesheet", s.id, { period: p, stage: st, action: req.params.action });
+  res.json(view(req, s, true));
+});
+
+/* ---- Transfert en paie ---- */
+const BANDS = [
+  { key: "h120", type: "HS20", code: "1083", label: "HEURES SUP A 20 %" },
+  { key: "h130", type: "HS30", code: "1088", label: "HEURES SUP A 30 %" },
+  { key: "h140", type: "HS40", code: "1092", label: "HEURES SUP A 40 % (NUIT)" },
+  { key: "h150", type: "HS50", code: "1096", label: "HEURES SUP A 50 % (DIMANCHE)" },
+];
+const MANAGED = ["HS20", "HS30", "HS40", "HS50", "NUIT", "ABSENCE"];
+const P = () => require("./payroll").elementHelpers;
+
+function transferPlan(req, s) {
+  const { rows } = compute(req, s);
+  const plan = [];
+  for (const r of rows) {
+    for (const b of BANDS) if (r.split[b.key] > 0) plan.push({ employeeId: r.employeeId, name: r.name, type: b.type, code: b.code, label: b.label, hours: r.split[b.key] });
+    if (r.split.absenceDays > 0) plan.push({ employeeId: r.employeeId, name: r.name, type: "ABSENCE", label: "ABSENCES NON PAYÉES (AB/SD/P)", days: r.split.absenceDays });
+  }
+  return plan;
+}
+router.get("/:period/transfer-preview", READ, (req, res) => {
+  const p = req.params.period; const s = sheetOf(req, p, false); if (!s) return res.json({ plan: [], conflicts: [] });
+  const plan = transferPlan(req, s); const ids = new Set(employeesOf(req).map(e => e.id));
+  const conflicts = mine(db.payElements, req).filter(e => e.period === p && ids.has(e.employeeId) && MANAGED.includes(e.type) && !e.fromInosPointage);
+  res.json({ plan, conflicts: conflicts.map(e => ({ id: e.id, employeeId: e.employeeId, type: e.type, code: e.code, hours: e.hours, days: e.days })) });
+});
+router.post("/:period/transfer", WRITE, (req, res) => {
+  const p = req.params.period; if (!validPeriod(p)) return res.status(400).json({ error: "Période invalide" });
+  const s = sheetOf(req, p, false);
+  if (!s || s.pay.status !== "VALIDÉ") return res.status(409).json({ error: "Le récap pour la paie doit être validé avant le transfert" });
+  if (s.transfer) return res.status(409).json({ error: "Déjà transféré" });
+  const E = P(); if (E.runLocked(p, req)) return res.status(409).json({ error: "Paie de la période clôturée" });
+  const ids = new Set(employeesOf(req).map(e => e.id));
+  const manual = mine(db.payElements, req).filter(e => e.period === p && ids.has(e.employeeId) && MANAGED.includes(e.type) && !e.fromInosPointage);
+  if (manual.length && !(req.body && req.body.replaceManual)) return res.status(409).json({ error: `${manual.length} élément(s) d'heures sup./absence saisis à la main existent déjà pour cette période.`, conflicts: manual.length, needReplace: true });
+  const removed = [];
+  if (manual.length) { const rm = new Set(manual.map(e => e.id)); db.payElements = db.payElements.filter(e => !rm.has(e.id)); removed.push(...manual.map(e => Object.assign({}, e))); }
+  const created = [];
+  for (const x of transferPlan(req, s)) {
+    const r = E.createPayElement(req, { employeeId: x.employeeId, period: p, type: x.type, code: x.code, label: x.label, hours: x.hours, days: x.days, extra: { fromInosPointage: true, inosSheetId: s.id } }, { noSave: true });
+    if (r.error) return res.status(r.status).json({ error: r.error });
+    created.push(r.element.id);
+  }
+  s.transfer = Object.assign({ elementIds: created, replaced: removed }, who(req));
+  log(s, req, `Transféré en paie (${created.length} élément(s)${removed.length ? `, ${removed.length} saisie(s) manuelle(s) remplacée(s)` : ""})`);
+  save();
+  let recomputed = 0; for (const eid of ids) { const rc = E.recomputeEmployeePayslip(req, eid, p); if (rc.recomputed) recomputed++; } if (recomputed) save();
+  audit(req.user, "INOS_POINTAGE_TRANSFER", "InosTimesheet", s.id, { period: p, elements: created.length, replaced: removed.length, recomputed });
+  res.json(Object.assign(view(req, s, true), { created: created.length, replaced: removed.length, recomputed }));
+});
+router.delete("/:period/transfer", WRITE, (req, res) => {
+  const p = req.params.period; const s = sheetOf(req, p, false);
+  if (!s || !s.transfer) return res.status(404).json({ error: "Aucun transfert" });
+  const E = P(); if (E.runLocked(p, req)) return res.status(409).json({ error: "Paie de la période clôturée" });
+  const tid = tenantId(req);
+  const before = db.payElements.length;
+  db.payElements = db.payElements.filter(e => !((e.tenantId || "t1") === tid && e.fromInosPointage && e.inosSheetId === s.id));
+  const n = before - db.payElements.length;
+  // Les saisies manuelles remplacées au transfert sont restaurées.
+  const back = (s.transfer.replaced || []).filter(e => e && e.id && !db.payElements.some(x => x.id === e.id));
+  db.payElements.push(...back);
+  s.transfer = null; log(s, req, `Transfert annulé (${n} élément(s) retiré(s)${back.length ? `, ${back.length} saisie(s) manuelle(s) restaurée(s)` : ""})`); save();
+  for (const e of employeesOf(req)) E.recomputeEmployeePayslip(req, e.id, p); save();
+  audit(req.user, "INOS_POINTAGE_UNTRANSFER", "InosTimesheet", s.id, { period: p, removed: n });
+  res.json(view(req, s, true));
+});
+
+/* ---- Documents (PDF / Word / Excel) ---- */
+const dLong = (iso) => { const d = new Date(iso + "T00:00:00Z"); return `${String(d.getUTCDate()).padStart(2, "0")} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
+const dShort = (iso) => { const d = new Date(iso + "T00:00:00Z"); return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${d.getUTCFullYear()}`; };
+const LEGEND = "R = Repos      AB = Absent      C = Congé      M = Malade      P = Permission      SD = Sanction Disciplinaire";
+const fH = (h) => H.fmtH(h);
+function companyOf(req) {
+  const t = (db.tenants || []).find(x => x.id === tenantId(req));
+  let logo = ""; try { logo = ((require("./settings").settings(tenantId(req)) || {}).branding || {}).logo || ""; } catch (e) {}
+  return { name: (t && t.name) || "INOS SARL", logo };
+}
+function weekSpec(req, s, n) {
+  const { pw, rows } = compute(req, s); const w = pw.weeks[n - 1]; if (!w) return null;
+  const co = companyOf(req); const nd = w.days.filter(Boolean).length;
+  const title = `PERSONNEL PERMANENT INOS : heures de travail du ${dLong(w.from)} au ${dLong(w.to)} (${String(nd).padStart(2, "0")} jours)`;
+  const head = [
+    [{ t: "N", rs: 4 }, { t: "Nom du Personnel " + co.name, rs: 4 }, { t: title, cs: 21 }, { t: "Total Heures De Travail", rs: 4 }, { t: "Signature", cs: 3, rs: 2 }],
+    w.days.map((d, i) => ({ t: d ? `${DAYS[i]} ${dShort(d)}` : "", cs: 3, rs: 2 })),
+    [{ t: "Personnel INOS", rs: 2 }, { t: "Superv INOS", rs: 2 }, { t: "DCC", rs: 2 }],
+    [].concat(...w.days.map(() => [{ t: "In" }, { t: "Out" }, { t: "t" }])),
+  ];
+  const body = rows.map(r => {
+    const wk = r.weeks[n - 1];
+    const cells = [].concat(...wk.days.map(d => !d ? ["", "", ""] : d.code ? [d.code, d.code, "0H"] : (d.in || d.out) ? [up(d.in), up(d.out), fH(d.hours)] : ["", "", ""]));
+    return [String(r.n), r.name].concat(cells, [fH(wk.total), "", "", ""]);
+  });
+  return { orientation: "landscape", company: co.name, logo: co.logo, title: `POINTAGE — SEMAINE ${n} (${dShort(w.from)} – ${dShort(w.to)})`, head, body,
+    colW: [2.2, 12].concat(new Array(21).fill(2.6), [4.5, 4, 4, 3]), legend: [LEGEND], signatures: ["SUPERVISOR", "H.O.D", "H.R"], sheet: "Semaine " + n };
+}
+const up = (t) => { const m = H.parseTime(t); return m == null ? String(t || "") : H.fmtTime(m); };
+function recapSpec(req, s) {
+  const { pw, rows } = compute(req, s); const co = companyOf(req);
+  const [y, m] = s.period.split("-").map(Number); const nw = pw.weeks.length;
+  const head = [
+    [{ t: "N°", rs: 2 }, { t: "NOM PERSONNEL PERMANENT", rs: 2 }, { t: "FONCTION", rs: 2 }, { t: "HEURES PAR SEMAINE", cs: nw }, { t: "TOTAL DU MOIS", rs: 2 }, { t: "SIGNATURE PERS. INOS", rs: 2 }, { t: "SIGNATURE SUP. INOS", rs: 2 }],
+    pw.weeks.map(w => ({ t: "S" + w.n })),
+  ];
+  const body = rows.map(r => [String(r.n).padStart(2, "0"), r.name, r.position].concat(r.weeks.map(w => fH(w.total)), [fH(r.split.hours), "", ""]));
+  const total = rows.reduce((a, r) => a + r.split.hours, 0);
+  return { orientation: "portrait", company: co.name, logo: co.logo, title: `RECAP DES POINTAGES DU MOIS DE ${MONTHS[m - 1]} ${y} DES PERMANENTS`, head, body,
+    total: [[{ t: "TOTAL", cs: 3 + nw }, { t: fH(total) }, { t: "", cs: 2 }]],
+    colW: [3, 16, 8].concat(new Array(nw).fill(4), [6, 8, 8]), legend: [pw.weeks.map(w => `S${w.n} = Semaine ${w.n}`).join("    ")], signatures: ["D.C.C", "H.O.D", "H.R"], sheet: "Recap" };
+}
+function paySpec(req, s) {
+  const { rows } = compute(req, s); const co = companyOf(req);
+  const [y, m] = s.period.split("-").map(Number);
+  const head = [
+    [{ t: "N°", rs: 2 }, { t: "NOM PERSONNEL PERMANENT", rs: 2 }, { t: "FONCTION", rs: 2 }, { t: "TOTAL HEURES", rs: 2 }, { t: "HEURES NORMALES", rs: 2 }, { t: "HEURES SUPPLÉMENTAIRES", cs: 4 }, { t: "JOURS D'ABSENCE (AB/SD/P)", rs: 2 }],
+    [{ t: "120 % (1083)" }, { t: "130 % (1088)" }, { t: "140 % NUIT (1092)" }, { t: "150 % DIM. (1096)" }],
+  ];
+  const n = (x) => x ? String(x).replace(".", ",") : "";
+  const body = rows.map(r => [String(r.n).padStart(2, "0"), r.name, r.position, fH(r.split.hours), fH(r.split.normal), n(r.split.h120), n(r.split.h130), n(r.split.h140), n(r.split.h150), n(r.split.absenceDays)]);
+  const sum = (k) => Math.round(rows.reduce((a, r) => a + r.split[k], 0) * 100) / 100;
+  return { orientation: "landscape", company: co.name, logo: co.logo, title: `RECAP POUR LA PAIE — ${MONTHS[m - 1]} ${y} (du ${dShort(s.start)} au ${dShort(s.end)})`, head, body,
+    total: [[{ t: "TOTAL", cs: 3 }, fH(sum("hours")), fH(sum("normal")), n(sum("h120")), n(sum("h130")), n(sum("h140")), n(sum("h150")), n(sum("absenceDays"))]],
+    colW: [3, 18, 10, 7, 7, 7, 7, 8, 8, 8],
+    legend: ["Lundi–vendredi : 8 h normales par jour, au-delà 120 %. Samedi : 8 premières heures 120 %, au-delà 130 %. Poste de nuit (début entre 18h et 06h) : 140 %. Dimanche : 150 %.",
+      "Pause d'1 h déduite si le poste couvre 12h–13h. Absences non payées : AB, SD, P."],
+    signatures: ["D.C.C", "H.O.D", "H.R"], sheet: "Recap paie" };
+}
+router.get("/:period/export", READ, async (req, res) => {
+  const p = req.params.period; if (!validPeriod(p)) return res.status(400).json({ error: "Période invalide" });
+  const s = sheetOf(req, p, false) || blankSheet(req, p);
+  const doc = String(req.query.doc || ""), fmt = String(req.query.format || "pdf");
+  if (!["pdf", "docx", "xlsx"].includes(fmt)) return res.status(400).json({ error: "Format : pdf, docx ou xlsx" });
+  const spec = doc === "week" ? weekSpec(req, s, Number(req.query.n)) : doc === "recap" ? recapSpec(req, s) : doc === "pay" ? paySpec(req, s) : null;
+  if (!spec) return res.status(400).json({ error: "Document inconnu" });
+  try {
+    const out = await render(spec, fmt);
+    const name = (doc === "week" ? `Pointage_S${req.query.n}` : doc === "recap" ? "Recap_des_pointages" : "Recap_pour_la_paie") + `_${p}.${out.ext}`;
+    res.setHeader("Content-Type", out.mime); res.setHeader("Content-Disposition", `attachment; filename="${name}"`);
+    res.send(out.buf);
+  } catch (e) { res.status(500).json({ error: "Génération impossible : " + e.message }); }
+});
+
+module.exports = { router, inosRegime, _test: { compute, weekSpec, recapSpec, paySpec } };

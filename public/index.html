@@ -1497,6 +1497,7 @@ const NAV = [
 
   { k: "payhome", label: "Tableau de bord", sec: "Pilotage", roles: ["ADM","CD","RJ","GPF"], module: "payroll", grp: "paie" },
   { k: "payroll", label: "Bulletins & traitements", sec: "Traitement", roles: ["ADM","CD","RJ","GPF"], module: "payroll", grp: "paie" },
+  { k: "inospointage", label: "Pointage (semaines & récap)", sec: "Traitement", roles: ["ADM","CD","RJ","GPF"], module: "payroll", flag: "inosPointage", grp: "paie" },
   { k: "payconfig", label: "Paramètres paie", sec: "Paramétrage", roles: ["ADM"], module: "payroll", grp: "paie" },
   { k: "payfiche", label: "Fiche individuelle", sec: "États", roles: ["ADM","CD","RJ","GPF"], module: "payroll", grp: "paie" },
   { k: "payetats", label: "Livre & états de paie", sec: "États", roles: ["ADM","CD","RJ","GPF"], module: "payroll", grp: "paie" },
@@ -1647,6 +1648,7 @@ async function boot() {
     ME.permissions = meFull.permissions || [];
     ME.smqManager = !!meFull.smqManager;
     ME.tenantName = meFull.tenantName || "";
+    ME.flags = meFull.flags || [];   /* fonctionnalités propres à la société (ex. pointage INOS) */
     sessionStorage.setItem("me", JSON.stringify(ME));
     armIdle(meFull.idleMinutes || 120);
     phInit(meFull);
@@ -1688,7 +1690,7 @@ function buildNav() {
   const _allRoles = [ME.role].concat(ME.extraRoles || []);
   const _roleMods = _allRoles.map(r => _MODROLE[r]).filter(Boolean);
   const _baseRoles = _allRoles.filter(r => !_MODROLE[r]);
-  NAV_VISIBLE = NAV.filter(n => !n.hidden && (
+  NAV_VISIBLE = NAV.filter(n => !n.hidden && (!n.flag || (ME.flags || []).includes(n.flag)) && (
     (_roleMods.includes(n.module) && (ME.modules || []).includes(n.module) && !((ME.disabledFeatures || []).includes(n.k)))
     || (_baseRoles.length && (n.roles || []).some(r => _baseRoles.includes(r)) && (!n.module || (ME.modules || []).includes(n.module)) && (!n.tmodule || ((ME.tenantModules&&ME.tenantModules.length?ME.tenantModules:(ME.modules||[]))).includes(n.tmodule)) && (!n.cap || _adm || (n.grp === "qualite" && _smqFull) || (ME.permissions || []).includes(n.cap)) && !((ME.disabledFeatures || []).includes(n.k)))));
   NAV_PRESENT = NAV_GROUPS.filter(G =>NAV_VISIBLE.some(n => (n.grp || "admin") === G.g));
@@ -2013,7 +2015,7 @@ function go(k, arg) {
   if (_it && (_it.grp || "admin") !== window.CURRENT_GROUP) window.CURRENT_GROUP = _it.grp || "admin";
   renderSubnav();
   document.querySelectorAll(".nav").forEach(e =>e.classList.toggle("active", e.id === "nav-" + k));
-const _VIEWS = { employees, portfolios, users, audit: auditView, queue: queueView, generated: generatedView, avi: aviView, templates: templatesView, settings: settingsView, dash: dashView, fiches: fichesView, career: careerView, ficheprix: fichePrixView, salaryanalysis: salaryAnalysisView, conventions: conventionsView, expiring: expiringView, reports: reportsView, params: paramsView, account: accountView, dataio: dataioView, tenants: tenantsView, subs: subsView, pricing: pricingView, legal: legalView, superadmins: superadminsView, logins: loginsView, adminhome: adminHomeView, plathome: platformHomeView, mailtpl: mailtplView, workflows: workflowsView, payhome: payHome, payroll: payrollView, bordereaux: payBordereauxView, bordereau: payBordereauView, bordfields: bordFieldsView, acomptes: payAcomptesView, payconfig: payconfigView, payfiche: payFicheView, payetats: payEtatsView, ga: gaView, gaedit: gaEditView, garun: gaRunView, billhome: billHome, billing: billingView, billingcfg: billingCfgView, invoices: invoicesView, acct: acctHome, acctsaisie: acctSaisieView, acctbalance: acctBalanceView, acctplan: acctPlanView, acctjournals: acctJournalsView, acctrubmap: acctRubMapView, acctetats: acctEtatsView, acctlegal: acctLegalView, acctcloture: acctClotureView, acctanalytic: acctAnalyticView, accttiers: acctTiersView, acctsearch: acctSearchView, acctbank: acctBankView, accttierstates: acctTiersStatesView, acctimport: acctImportView, stockhome: stockHome, stockproducts: stockProductsView, stockcats: stockCatsView, stockunits: stockUnitsView, stocksuppliers: stockSuppliersView, stockclients: stockClientsView, stockbrands: stockBrandsView, stockwarranties: stockWarrantiesView, stockvariations: stockVariationsView, stockpricegroups: stockPriceGroupsView, stockimport: stockImportView, stockopening: stockOpeningView, stocklabels: stockLabelsView, stockpo: stockPOView, stockpurchases: stockPurchasesView, stockreturns: stockReturnsView, stockso: stockSOView, stocksales: stockSalesView, stockpos: stockPOSView, stockquotes: stockQuotesView, stocksalesreturns: stockSalesReturnsView, stocklocations: stockLocationsView, stocktransfers: stockTransfersView, stockexpenses: stockExpensesView, stockexpensecats: stockExpenseCatsView, stockaccounts: stockAccountsView, stocknotif: stockNotifView, stockreports: stockReportsView, stockin: stockInView, stockout: stockOutView, stockadjust: stockAdjustView, stockmoves: stockMovesView, stockepi: stockEpiView, btphome: btpHomeView, btpmaterials: btpMaterialsView, btpcategories: btpCategoriesView, btpwarehouses: btpWarehousesView, btpprojects: btpProjectsView, btpproject: btpProjectView, btpmoves: btpMovesView, btprequests: btpRequestsView, btpdeliveries: btpDeliveriesView, btpconsumption: btpConsumptionView, btpreports: btpReportsView, btpbrands: btpBrandsView, btpimport: btpImportView, btpclients: btpClientsView, btpsuppliers: btpSuppliersView, btppo: btpPOView, btppurchases: btpPurchasesView, btpreturns: btpReturnsView, btpepi: btpEpiView, btpexpenses: btpExpensesView, btpaccounts: btpAccountsView, btpnotif: btpNotifView, smqworkspace: smqWorkspaceView, smqhome: smqHome, smqconform: smqConformiteView, smqprocesses: smqProcessesView, smqaxes: smqAxesView, smqstakeholders: smqStakeholdersView, smqscope: smqScopeView, smqveille: smqVeilleView, smqgov: smqGovView, smqdocs: smqDocsView, smqregister: smqRegisterView, smqdoctypes: smqDocTypesView, smqindicators: smqIndicatorsView, smqtdb: smqTdbListView, smqimprovements: smqImprovementsView, smqevents: smqEventsView, smqaudits: smqAuditsView, smqactions: smqActionsView, smqrisks: smqRisksView, smqsatisfaction: smqSatisfactionView, smqclaims: smqClaimsView, smqevals: smqEvalsView, smqcompetences: smqCompetencesView, smqsuppliers: smqSupplierEvalsView, smqequipment: smqEquipmentView, smqreviews: smqReviewsView, smqconformity: smqConformityView, discussion: discussionView, backuphome: backuphomeView, platusers: platusersView, platmaint: platMaintView, sysops: sysopsView, presence: presenceView, sites: sitesView, pointage: pointageReviewView, assurance: assuranceView, assreseau: assReseauView, assconso: assConsoView, ayantsdroit: ayantsDroitView, emprequests: empRequestsView, astuces: astucesView, none };
+const _VIEWS = { employees, portfolios, users, audit: auditView, queue: queueView, generated: generatedView, avi: aviView, templates: templatesView, settings: settingsView, dash: dashView, fiches: fichesView, career: careerView, ficheprix: fichePrixView, salaryanalysis: salaryAnalysisView, conventions: conventionsView, expiring: expiringView, reports: reportsView, params: paramsView, account: accountView, dataio: dataioView, tenants: tenantsView, subs: subsView, pricing: pricingView, legal: legalView, superadmins: superadminsView, logins: loginsView, adminhome: adminHomeView, plathome: platformHomeView, mailtpl: mailtplView, workflows: workflowsView, payhome: payHome, payroll: payrollView, bordereaux: payBordereauxView, bordereau: payBordereauView, bordfields: bordFieldsView, acomptes: payAcomptesView, payconfig: payconfigView, payfiche: payFicheView, payetats: payEtatsView, ga: gaView, gaedit: gaEditView, garun: gaRunView, billhome: billHome, billing: billingView, billingcfg: billingCfgView, invoices: invoicesView, acct: acctHome, acctsaisie: acctSaisieView, acctbalance: acctBalanceView, acctplan: acctPlanView, acctjournals: acctJournalsView, acctrubmap: acctRubMapView, acctetats: acctEtatsView, acctlegal: acctLegalView, acctcloture: acctClotureView, acctanalytic: acctAnalyticView, accttiers: acctTiersView, acctsearch: acctSearchView, acctbank: acctBankView, accttierstates: acctTiersStatesView, acctimport: acctImportView, stockhome: stockHome, stockproducts: stockProductsView, stockcats: stockCatsView, stockunits: stockUnitsView, stocksuppliers: stockSuppliersView, stockclients: stockClientsView, stockbrands: stockBrandsView, stockwarranties: stockWarrantiesView, stockvariations: stockVariationsView, stockpricegroups: stockPriceGroupsView, stockimport: stockImportView, stockopening: stockOpeningView, stocklabels: stockLabelsView, stockpo: stockPOView, stockpurchases: stockPurchasesView, stockreturns: stockReturnsView, stockso: stockSOView, stocksales: stockSalesView, stockpos: stockPOSView, stockquotes: stockQuotesView, stocksalesreturns: stockSalesReturnsView, stocklocations: stockLocationsView, stocktransfers: stockTransfersView, stockexpenses: stockExpensesView, stockexpensecats: stockExpenseCatsView, stockaccounts: stockAccountsView, stocknotif: stockNotifView, stockreports: stockReportsView, stockin: stockInView, stockout: stockOutView, stockadjust: stockAdjustView, stockmoves: stockMovesView, stockepi: stockEpiView, btphome: btpHomeView, btpmaterials: btpMaterialsView, btpcategories: btpCategoriesView, btpwarehouses: btpWarehousesView, btpprojects: btpProjectsView, btpproject: btpProjectView, btpmoves: btpMovesView, btprequests: btpRequestsView, btpdeliveries: btpDeliveriesView, btpconsumption: btpConsumptionView, btpreports: btpReportsView, btpbrands: btpBrandsView, btpimport: btpImportView, btpclients: btpClientsView, btpsuppliers: btpSuppliersView, btppo: btpPOView, btppurchases: btpPurchasesView, btpreturns: btpReturnsView, btpepi: btpEpiView, btpexpenses: btpExpensesView, btpaccounts: btpAccountsView, btpnotif: btpNotifView, smqworkspace: smqWorkspaceView, smqhome: smqHome, smqconform: smqConformiteView, smqprocesses: smqProcessesView, smqaxes: smqAxesView, smqstakeholders: smqStakeholdersView, smqscope: smqScopeView, smqveille: smqVeilleView, smqgov: smqGovView, smqdocs: smqDocsView, smqregister: smqRegisterView, smqdoctypes: smqDocTypesView, smqindicators: smqIndicatorsView, smqtdb: smqTdbListView, smqimprovements: smqImprovementsView, smqevents: smqEventsView, smqaudits: smqAuditsView, smqactions: smqActionsView, smqrisks: smqRisksView, smqsatisfaction: smqSatisfactionView, smqclaims: smqClaimsView, smqevals: smqEvalsView, smqcompetences: smqCompetencesView, smqsuppliers: smqSupplierEvalsView, smqequipment: smqEquipmentView, smqreviews: smqReviewsView, smqconformity: smqConformityView, discussion: discussionView, backuphome: backuphomeView, platusers: platusersView, platmaint: platMaintView, sysops: sysopsView, presence: presenceView, sites: sitesView, pointage: pointageReviewView, inospointage: inosPointageView, assurance: assuranceView, assreseau: assReseauView, assconso: assConsoView, ayantsdroit: ayantsDroitView, emprequests: empRequestsView, astuces: astucesView, none };
   const _fn = _VIEWS[k] || none;
   const _v = document.getElementById("view");
   if (_v) _v.innerHTML = mmLoading();
@@ -7039,6 +7041,142 @@ async function acoValidate(id){ try{ await api("/payroll/acomptes/"+id+"/validat
 async function acoUnvalidate(id){ try{ await api("/payroll/acomptes/"+id+"/unvalidate",{method:"POST"}); payAcomptesView(); }catch(e){ alert(e.message); } }
 async function acoValidateBatch(pf,per){ if(!await mmConfirm({title:"Valider les acomptes",message:"Valider tous les acomptes en brouillon de ce filtre ?",confirmLabel:"Valider"})) return; try{ const r=await api("/payroll/acomptes/validate-batch",{method:"POST",body:JSON.stringify({period:per,portfolioId:pf||undefined})}); alert(r.validated+" acompte(s) validé(s)."); payAcomptesView(); }catch(e){ alert(e.message); } }
 async function acoExport(fmt){ const per=window._acoPeriod||new Date().toISOString().slice(0,7); const pf=window._acoPf||""; let url="/api/payroll/acomptes/export?format="+fmt+"&period="+per+(pf?("&portfolioId="+pf):""); try{ const r=await fetch(url,{headers:{Authorization:"Bearer "+TOKEN}}); if(!r.ok){ let j={};try{j=await r.json();}catch(_){}; throw new Error(j.error||"Erreur export"); } const b=await r.blob(); const a=document.createElement("a"); a.href=URL.createObjectURL(b); if(fmt==="pdf"){a.target="_blank";}else{a.download="acomptes."+(fmt==="xlsx"?"xlsx":"csv");} a.click(); }catch(e){ alert(e.message); } }
+/* ===================== POINTAGE INOS (semaines → récap → récap paie → paie) =====================
+ * Écran réservé à INOS SARL (drapeau ME.flags « inosPointage » ; l'API répond 404 pour les autres sociétés). */
+function ipDefaultPeriod(){ const d=new Date(); if(d.getDate()>=26) d.setMonth(d.getMonth()+1,1); return d.toISOString().slice(0,7); }
+const IP_DAYS=["Lun","Mar","Mer","Jeu","Ven","Sam","Dim"];
+const ipD=(iso)=>iso?iso.slice(8,10)+"/"+iso.slice(5,7)+"/"+iso.slice(0,4):"";
+const ipH=(h)=>String(Math.round((Number(h)||0)*100)/100).replace(".",",")+"H";
+const ipN=(h)=>h?String(Math.round(h*100)/100).replace(".",","):"";
+function ipTag(st){ return /VALID/.test(st||"")?'<span class="tag green">Validé ✓</span>':'<span class="tag amber">Brouillon</span>'; }
+async function inosPointageView(){
+  const period=window._ipPeriod||(window._ipPeriod=ipDefaultPeriod());
+  const tab=window._ipTab||"w1";
+  let d; try{ d=await api("/inos-pointage/"+period); }catch(e){ view.innerHTML=`<div class="adm-wrap"><h1>Pointage</h1><div class="err">${esc(e.message)}</div></div>`; return; }
+  window._ipData=d;
+  const canEdit=meHas(["ADM","RP","GPF"]);
+  const tr=!!d.transfer;
+  const chip=(k,label,st)=>`<button class="btn ${tab===k?"p":"ghost"} sm" onclick="window._ipTab='${k}';inosPointageView()">${label} <span style="opacity:.85">${/VALID/.test(st||"")?"✓":""}</span></button>`;
+  const tabs=d.weeks.map(w=>chip("w"+w.n,"S"+w.n+" ("+ipD(w.from).slice(0,5)+"–"+ipD(w.to).slice(0,5)+")",w.status)).join("")
+    +chip("recap","Récap des pointages",d.recap.status)+chip("pay","Récap pour la paie",d.pay.status)+chip("hist","Historique","");
+  let body="";
+  if(tab.startsWith("w")) body=ipWeekHtml(d, Number(tab.slice(1))||1, canEdit && !tr);
+  else if(tab==="recap") body=ipRecapHtml(d, canEdit);
+  else if(tab==="pay") body=ipPayHtml(d, canEdit);
+  else body=`<div class="panel"><b>Historique</b>${d.history.length?`<table class="compact" style="margin-top:8px"><thead><tr><th>Date</th><th>Action</th><th>Par</th></tr></thead><tbody>${d.history.map(h=>`<tr><td>${esc(new Date(h.at).toLocaleString("fr-FR"))}</td><td>${esc(h.action)}</td><td>${esc(h.byName||"")}</td></tr>`).join("")}</tbody></table>`:'<div class="note">Aucune action.</div>'}</div>`;
+  view.innerHTML=`<div class="adm-wrap">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h1 style="margin:0">Pointage du personnel permanent</h1>
+      <span class="note-inline">Régime : ${esc(d.regime.name)}</span></div>
+    <div class="panel" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <label class="note-inline" style="margin:0">Mois de paie</label><input type="month" value="${period}" style="margin:0;max-width:160px" onchange="window._ipPeriod=this.value;inosPointageView()">
+      <span>du <b>${ipD(d.start)}</b> au <b>${ipD(d.end)}</b> · ${d.rows.length} salarié(s)</span>
+      <span style="margin-left:auto">${tr?`<span class="tag green">Transféré en paie le ${esc(new Date(d.transfer.at).toLocaleDateString("fr-FR"))}</span>`:'<span class="tag gray">Non transféré en paie</span>'}</span></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">${tabs}</div>
+    ${d.rows.length?"":'<div class="note">Aucun salarié rattaché au régime INOS (fiche salarié → régime de paie).</div>'}
+    ${body}
+    <div class="err hidden" id="ipErr" style="margin-top:6px"></div>
+  </div>`;
+}
+function ipExportBtns(doc,n){ const q=`'${doc}',${n||0}`; return `<span class="note-inline">Exporter</span><button class="btn ghost sm" onclick="ipExport(${q},'pdf')">PDF</button><button class="btn ghost sm" onclick="ipExport(${q},'docx')">Word</button><button class="btn ghost sm" onclick="ipExport(${q},'xlsx')">Excel</button>`; }
+function ipWeekHtml(d,n,canEdit){
+  const w=d.weeks[n-1]; if(!w) return "";
+  const val=/VALID/.test(w.status); const ed=canEdit&&!val;
+  const head1=w.days.map((x,i)=>`<th colspan="3" style="text-align:center">${x?IP_DAYS[i]+" "+ipD(x).slice(0,5):"—"}</th>`).join("");
+  const head2=w.days.map(()=>`<th>In</th><th>Out</th><th>t</th>`).join("");
+  const rows=d.rows.map(r=>{ const wk=r.weeks[n-1];
+    return `<tr><td>${r.n}</td><td style="white-space:nowrap">${esc(r.name)}</td>${wk.days.map((c,i)=>{ if(!c) return '<td></td><td></td><td></td>';
+      const vin=c.code||c.in||"", vout=c.code?c.code:(c.out||"");
+      const bg=c.code?"background:#f3f4f6;":(c.error?"background:#fee2e2;":(i===6&&c.hours?"background:#fef3c7;":""));
+      const inp=(v,which)=>ed?`<input id="ip-${which}-${r.employeeId}-${c.date}" value="${esc(v)}" style="width:44px;margin:0;padding:2px 3px;font-size:12px;${bg}" onchange="ipSave('${r.employeeId}','${c.date}')" title="Heure (08H, 8h30, 17:00) ou code R, AB, C, M, P, SD">`:`<span>${esc(v)}</span>`;
+      return `<td>${inp(vin,"in")}</td><td>${inp(vout,"out")}</td><td id="ip-t-${r.employeeId}-${c.date}" style="font-weight:600;${bg}">${c.code?"0H":(c.hours||c.in?ipH(c.hours):"")}</td>`; }).join("")}<td id="ip-tot-${r.employeeId}" style="font-weight:700">${ipH(wk.total)}</td></tr>`; }).join("");
+  return `<div class="panel"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+      <b style="margin-right:auto">Semaine ${n} : du ${ipD(w.from)} au ${ipD(w.to)} ${ipTag(w.status)}${val&&w.validated?` <span class="note-inline">par ${esc(w.signatory||w.validated.byName)} le ${esc(new Date(w.validated.at).toLocaleDateString("fr-FR"))}</span>`:""}</b>
+      ${ed?`<button class="btn ghost sm" onclick="ipPrefill(${n})" title="Remplit seulement les jours vides">Pré-remplir 08H–17H (lun–sam), R le dimanche</button>`:""}
+      ${ipExportBtns("week",n)}
+      ${canEdit&&!val?`<button class="btn p sm" onclick="ipAction('weeks/${n}/validate')">Valider la semaine</button>`:""}
+      ${canEdit&&val&&!d.transfer?`<button class="btn ghost sm" onclick="ipAction('weeks/${n}/reopen')">Rouvrir</button>`:""}</div>
+    <div style="overflow:auto"><table class="compact" style="font-size:12px"><thead><tr><th rowspan="2">N</th><th rowspan="2">Nom</th>${head1}<th rowspan="2">Total</th></tr><tr>${head2}</tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="note-inline" style="margin-top:6px">Codes : R = Repos · AB = Absent · C = Congé · M = Malade · P = Permission · SD = Sanction disciplinaire. Saisissez le code dans « In ». Pause d'1 h déduite si le poste couvre 12h–13h ; sortie ≤ entrée = lendemain (08H–00H = 15H).</div></div>`;
+}
+function ipRecapHtml(d,canEdit){
+  const val=/VALID/.test(d.recap.status), allW=d.weeks.every(w=>/VALID/.test(w.status));
+  const tot=d.rows.reduce((a,r)=>a+r.split.hours,0);
+  return `<div class="panel"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+      <b style="margin-right:auto">Récap des pointages ${ipTag(d.recap.status)}</b>${ipExportBtns("recap")}
+      ${canEdit&&!val?`<button class="btn p sm" ${allW?"":"disabled title=\"Validez d'abord toutes les semaines\""} onclick="ipAction('recap/validate')">Valider le récap</button>`:""}
+      ${canEdit&&val&&!d.transfer?`<button class="btn ghost sm" onclick="ipAction('recap/reopen')">Rouvrir</button>`:""}</div>
+    ${allW?"":'<div class="note">Toutes les semaines doivent être validées par le client avant de valider le récap.</div>'}
+    <table class="compact"><thead><tr><th>N°</th><th>Nom</th><th>Fonction</th>${d.weeks.map(w=>`<th>S${w.n}</th>`).join("")}<th>Total du mois</th></tr></thead>
+    <tbody>${d.rows.map(r=>`<tr><td>${String(r.n).padStart(2,"0")}</td><td>${esc(r.name)}</td><td>${esc(r.position)}</td>${r.weeks.map(w=>`<td>${ipH(w.total)}</td>`).join("")}<td><b>${ipH(r.split.hours)}</b></td></tr>`).join("")}
+    <tr><td colspan="${3+d.weeks.length}"><b>TOTAL</b></td><td><b>${ipH(tot)}</b></td></tr></tbody></table></div>`;
+}
+function ipPayHtml(d,canEdit){
+  const val=/VALID/.test(d.pay.status), rv=/VALID/.test(d.recap.status);
+  const s=(k)=>d.rows.reduce((a,r)=>a+r.split[k],0);
+  return `<div class="panel"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+      <b style="margin-right:auto">Récap pour la paie ${ipTag(d.pay.status)}</b>${ipExportBtns("pay")}
+      ${canEdit&&!val?`<button class="btn p sm" ${rv?"":"disabled title=\"Validez d'abord le récap des pointages\""} onclick="ipAction('pay/validate')">Valider le récap paie</button>`:""}
+      ${canEdit&&val&&!d.transfer?`<button class="btn ghost sm" onclick="ipAction('pay/reopen')">Rouvrir</button>`:""}
+      ${canEdit&&val&&!d.transfer?`<button class="btn p sm" onclick="ipTransfer()">Transférer en paie</button>`:""}
+      ${canEdit&&d.transfer?`<button class="btn ghost sm" onclick="ipUntransfer()">Annuler le transfert</button>`:""}</div>
+    <div class="note-inline" style="margin-bottom:6px">Lun–ven : 8 h normales/jour, au-delà 120 % · Samedi : 8 premières h 120 %, au-delà 130 % · Poste de nuit (début 18h–06h) : 140 % · Dimanche : 150 % · le taux le plus élevé l'emporte. Absences non payées : AB, SD, P.</div>
+    <table class="compact"><thead><tr><th>N°</th><th>Nom</th><th>Total h</th><th>Normales</th><th>120 % (1083)</th><th>130 % (1088)</th><th>140 % nuit (1092)</th><th>150 % dim. (1096)</th><th>Jours d'absence</th></tr></thead>
+    <tbody>${d.rows.map(r=>`<tr><td>${String(r.n).padStart(2,"0")}</td><td>${esc(r.name)}</td><td>${ipH(r.split.hours)}</td><td>${ipN(r.split.normal)}</td><td>${ipN(r.split.h120)}</td><td>${ipN(r.split.h130)}</td><td>${ipN(r.split.h140)}</td><td>${ipN(r.split.h150)}</td><td>${ipN(r.split.absenceDays)}</td></tr>`).join("")}
+    <tr style="font-weight:700"><td colspan="2">TOTAL</td><td>${ipH(s("hours"))}</td><td>${ipN(s("normal"))}</td><td>${ipN(s("h120"))}</td><td>${ipN(s("h130"))}</td><td>${ipN(s("h140"))}</td><td>${ipN(s("h150"))}</td><td>${ipN(s("absenceDays"))}</td></tr></tbody></table>
+    ${d.transfer?`<div class="note" style="margin-top:8px">Transféré : ${d.transfer.elementIds.length} élément(s) de paie créés${d.transfer.replaced&&d.transfer.replaced.length?`, ${d.transfer.replaced.length} saisie(s) manuelle(s) remplacée(s)`:""}. Les bulletins déjà calculés de la période ont été recalculés.</div>`:""}</div>`;
+}
+const IP_CODES=["R","AB","C","M","P","SD"];
+async function ipSave(empId,date){
+  const a=document.getElementById(`ip-in-${empId}-${date}`), b=document.getElementById(`ip-out-${empId}-${date}`);
+  const vin=(a&&a.value||"").trim().toUpperCase(), vout=(b&&b.value||"").trim().toUpperCase();
+  const code=IP_CODES.includes(vin)?vin:(IP_CODES.includes(vout)&&!vin?vout:"");
+  if(code){ if(a) a.value=code; if(b) b.value=code; }
+  else if(vin&&!vout) return; // attend la sortie
+  try{ const d=await _apiCore("/inos-pointage/"+window._ipPeriod+"/cells",{method:"PUT",body:JSON.stringify({cells:[code?{employeeId:empId,date,code}:{employeeId:empId,date,in:vin,out:vout}]})});
+    window._ipData=d; ipRefreshRow(d,empId,date);
+    const e=document.getElementById("ipErr"); if(e){ if(d.errors&&d.errors.length){ e.textContent=d.errors.join(" · "); e.classList.remove("hidden"); } else e.classList.add("hidden"); }
+  }catch(err){ alert(err.message); }
+}
+function ipRefreshRow(d,empId,date){
+  const r=d.rows.find(x=>x.employeeId===empId); if(!r) return;
+  for(const w of r.weeks) for(const c of w.days) if(c&&c.date===date){ const t=document.getElementById(`ip-t-${empId}-${date}`); if(t) t.textContent=c.code?"0H":(c.hours||c.in?ipH(c.hours):""); if(t) t.style.background=c.error?"#fee2e2":""; const tot=document.getElementById(`ip-tot-${empId}`); if(tot) tot.textContent=ipH(w.total); }
+}
+async function ipPrefill(n){
+  const d=window._ipData, w=d.weeks[n-1]; const cells=[];
+  for(const r of d.rows){ const wk=r.weeks[n-1]; wk.days.forEach((c,i)=>{ if(!c||c.code||c.in||c.out) return; cells.push(i===6?{employeeId:r.employeeId,date:c.date,code:"R"}:{employeeId:r.employeeId,date:c.date,in:"08H",out:"17H"}); }); }
+  if(!cells.length) return alert("Aucun jour vide dans cette semaine.");
+  if(!confirm(`Pré-remplir ${cells.length} jour(s) vide(s) de la semaine ${n} (08H–17H du lundi au samedi, R le dimanche) ? Corrigez ensuite les absences et heures supplémentaires.`)) return;
+  try{ await api("/inos-pointage/"+window._ipPeriod+"/cells",{method:"PUT",body:JSON.stringify({cells})}); inosPointageView(); }catch(e){ alert(e.message); }
+}
+async function ipAction(path, extra){
+  let body=Object.assign({},extra||{});
+  if(/validate$/.test(path)&&!body._asked){ const s=prompt("Nom du signataire (client / superviseur) — facultatif :",""); if(s===null) return; body.signatory=s; }
+  delete body._asked;
+  try{ await api("/inos-pointage/"+window._ipPeriod+"/"+path,{method:"POST",body:JSON.stringify(body)}); inosPointageView(); }
+  catch(e){ if(e.needForce&&confirm(e.error+"\n\nValider quand même ?")) return ipAction(path,Object.assign(body,{force:true,_asked:true})); alert(e.message); }
+}
+async function ipTransfer(){
+  const per=window._ipPeriod;
+  let pv; try{ pv=await api("/inos-pointage/"+per+"/transfer-preview"); }catch(e){ return alert(e.message); }
+  const hs=pv.plan.filter(x=>x.hours), ab=pv.plan.filter(x=>x.days);
+  const sum=(c)=>hs.filter(x=>x.code===c).reduce((a,x)=>a+x.hours,0);
+  let msg=`Transférer en paie (${per}) :\n- 1083 (20 %) : ${ipN(sum("1083"))||0} h\n- 1088 (30 %) : ${ipN(sum("1088"))||0} h\n- 1092 (40 % nuit) : ${ipN(sum("1092"))||0} h\n- 1096 (50 % dim.) : ${ipN(sum("1096"))||0} h\n- Absences : ${ab.reduce((a,x)=>a+x.days,0)} jour(s) sur ${ab.length} salarié(s)\n\n${pv.plan.length} élément(s) de paie seront créés.`;
+  let replaceManual=false;
+  if(pv.conflicts.length){ msg+=`\n\nATTENTION : ${pv.conflicts.length} élément(s) d'heures sup./absence ont déjà été saisis à la main pour ce mois. Ils seront REMPLACÉS par le pointage.`; replaceManual=true; }
+  if(!confirm(msg)) return;
+  try{ const r=await api("/inos-pointage/"+per+"/transfer",{method:"POST",body:JSON.stringify({replaceManual})}); alert(`Transfert effectué : ${r.created} élément(s) créé(s)${r.replaced?`, ${r.replaced} remplacé(s)`:""}${r.recomputed?`, ${r.recomputed} bulletin(s) recalculé(s)`:""}.`); inosPointageView(); }catch(e){ alert(e.message); }
+}
+async function ipUntransfer(){
+  if(!confirm("Annuler le transfert ? Les éléments de paie créés par le pointage seront retirés et les saisies manuelles qu'il avait remplacées seront restaurées.")) return;
+  try{ await api("/inos-pointage/"+window._ipPeriod+"/transfer",{method:"DELETE"}); inosPointageView(); }catch(e){ alert(e.message); }
+}
+async function ipExport(doc,n,fmt){
+  const url=`/api/inos-pointage/${window._ipPeriod}/export?doc=${doc}&n=${n||""}&format=${fmt}`;
+  try{ const r=await fetch(url,{headers:{Authorization:"Bearer "+TOKEN}}); if(!r.ok){ const j=await r.json().catch(()=>({})); throw new Error(j.error||("Erreur "+r.status)); }
+    const blob=await r.blob(); const cd=r.headers.get("Content-Disposition")||""; const m=cd.match(/filename="([^"]+)"/);
+    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=m?m[1]:("pointage."+fmt); a.click(); }
+  catch(e){ alert(e.message); }
+}
 /* ===================== BORDEREAUX D'ÉLÉMENTS & CONTRÔLE (GPF <-> Paie) ===================== */
 function bordKindTag(s){ if(!s||(s.kind||"PRINCIPAL")==="PRINCIPAL") return ""; return `<span class="tag" style="background:#7c3aed;color:#fff" title="Bordereau de régularisation">Complémentaire${s.seq?(" #"+s.seq):""}</span>`; }
 function bordStatusTag(s, ctrl){

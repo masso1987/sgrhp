@@ -1217,9 +1217,16 @@ router.get("/elements", allow("RP", "ADM", "GPF", "CD", "RJ"), (req, res) => {
   res.json(list);
 });
 router.post("/elements", allow("RP", "ADM", "GPF"), (req, res) => {
-  const b = req.body || {};
-  if (!b.employeeId || !b.period || !b.type) return res.status(400).json({ error: "employeeId, period, type obligatoires" });
-  if (runLocked(b.period, req)) return res.status(409).json({ error: "Période clôturée - saisie impossible" });
+  const r = createPayElement(req, req.body || {});
+  if (r.error) return res.status(r.status).json({ error: r.error });
+  res.status(201).json(r.element);
+});
+/* Saisie d'un élément variable de paie (route POST /elements et transferts internes, ex. pointage INOS).
+ * b.extra : champs de traçabilité ajoutés tels quels (ex. { fromInosPointage: true }). opts.noSave : l'appelant enregistre. */
+function createPayElement(req, b, opts) {
+  opts = opts || {};
+  if (!b.employeeId || !b.period || !b.type) return { status: 400, error: "employeeId, period, type obligatoires" };
+  if (runLocked(b.period, req)) return { status: 409, error: "Période clôturée - saisie impossible" };
   // Hérite les drapeaux fiscaux (imposable/CNPS) de la rubrique choisie si non fournis explicitement.
   const _rub = b.code ? mine(db.payRubriques, req).find(r => String(r.code) === String(b.code)) : null;
   const _impo = b.impo !== undefined ? (b.impo !== false && b.impo !== "false") : (_rub ? !!_rub.impo : undefined);
@@ -1230,11 +1237,14 @@ router.post("/elements", allow("RP", "ADM", "GPF"), (req, res) => {
     impo: _impo, cnps: _cnps,
     avId: b.avId || undefined, avType: b.avType || undefined, units: b.units != null && b.units !== "" ? Number(b.units) : undefined,
     createdBy: req.user.id, createdAt: new Date().toISOString() }, req);
-  db.payElements.push(e); save();
+  if (b.extra && typeof b.extra === "object") Object.assign(e, b.extra);
+  db.payElements.push(e);
+  if (opts.noSave) return { element: e };
+  save();
   const rc = recomputeEmployeePayslip(req, e.employeeId, e.period); if (rc.recomputed) save();
   audit(req.user, "CREATED", "PayElement", e.id, { period: e.period, type: e.type, employeeId: e.employeeId, recomputed: rc.recomputed });
-  res.status(201).json(Object.assign({}, e, { recompute: rc }));
-});
+  return { element: Object.assign({}, e, { recompute: rc }) };
+}
 router.delete("/elements/:id", allow("RP", "ADM", "GPF"), (req, res) => {
   const el = mine(db.payElements, req).find(x => x.id === req.params.id);
   if (!el) return res.status(404).json({ error: "Introuvable" });
@@ -3869,3 +3879,4 @@ module.exports.payslipSig = payslipSig;
 module.exports.regimeHelpers = { regimeById, PRINCIPAL, baseConfigOf };
 module.exports.salaryHelpers = { computeFor, configOf, codeMapOf, categorielBaseA, baseSalaryOf, seniorityYears, seniorityMonths, lineKey };
 module.exports.payslipBuffer = payslipBuffer;
+module.exports.elementHelpers = { createPayElement, recomputeEmployeePayslip, runLocked };

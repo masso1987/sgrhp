@@ -255,6 +255,8 @@ function authenticate(req, res, next) {
   } catch { return res.status(401).json({ error: "Session expirée, reconnectez-vous" }); }
 }
 
+/* Fonctionnalités propres à une société (ex. pointage INOS) : drapeaux calculés côté serveur. */
+function _flags(req) { const f = []; try { if (require("./routes/inosPointage").inosRegime(req)) f.push("inosPointage"); } catch (e) {} return f; }
 function me(req, res) {
   const u = db.users.find(x => x.id === req.user.id);
   if (!u) return res.status(404).json({ error: "Introuvable" });
@@ -266,7 +268,7 @@ function me(req, res) {
   const _eff = _isAdmin ? _tm : _tm.filter(k => ["hr", "careers"].includes(k) || require("./rbac").hasModule(u, k));
   const _perms = _isAdmin ? ["employee.edit", "employee.delete", "payroll.edit", "payroll.run", "payroll.livre", "payroll.cotisations", "payroll.compta"]
     : [...new Set([...(u.role === "GPF" || _xr.includes("GPF") ? ["employee.edit"] : []), ...(u.permissions || [])])];
-  res.json({ ...safe, modules: _eff, tenantModules: _tm, permissions: _perms, disabledFeatures: (_t && _t.disabledFeatures) || [], twoFactor: !!u.totpSecret, idleMinutes: policy(u).idleMinutes, tenantName: _t ? _t.name : (u.tenantId === "platform" ? "Plateforme (SGRHP)" : "") });
+  res.json({ ...safe, modules: _eff, tenantModules: _tm, permissions: _perms, disabledFeatures: (_t && _t.disabledFeatures) || [], flags: _flags(req), twoFactor: !!u.totpSecret, idleMinutes: policy(u).idleMinutes, tenantName: _t ? _t.name : (u.tenantId === "platform" ? "Plateforme (SGRHP)" : "") });
 }
 
 /* ---------- 2FA enrolment ----------

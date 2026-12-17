@@ -244,6 +244,7 @@ const payrollGate = (req, res, next) => {
   next();
 };
 app.use("/api/payroll", payrollGate, require("./routes/payroll"));
+app.use("/api/inos-pointage", require("./routes/inosPointage").router); // pointage INOS : 404 pour toute autre société
 app.use("/api", require("./routes/mobileAdmin")); // provisioning, sites/geofences, attendance review (staff)
 app.use("/api/billing", requireModule("invoicing"), require("./routes/billing"));
 app.use("/api/accounting", requireModule("accounting"), require("./routes/accounting"));
