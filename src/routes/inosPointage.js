@@ -21,13 +21,25 @@ if (!db.inosTimesheets) db.inosTimesheets = [];
 if (!db.inosLetterheads) db.inosLetterheads = [];   // papier à en-tête de la société (images, par tenant)
 
 const REGIME_ID = "preg_cvej7c9";   // régime INOS en production
-/** Régime INOS du tenant connecté, ou null : la société doit s'appeler « INOS … » ET avoir le régime INOS. */
+/** Régime INOS du tenant connecté, ou null.
+ * En production, INOS SARL est un portefeuille client du tenant gestionnaire (Cible RH) : c'est ce tenant qui porte
+ * le régime « INOS — État de paie interne » et les salariés INOS. L'accès exige :
+ *  - le module paie sur le tenant et le régime INOS (id preg_cvej7c9, ou régime dont le nom commence par « INOS ») ;
+ *  - pour un gestionnaire de portefeuille (GPF sans rôle ADM/CD/RJ/RP), d'avoir le portefeuille des salariés INOS.
+ * Aucune autre société ni aucun autre portefeuille ne voit le pointage. */
 function inosRegime(req) {
   const t = (db.tenants || []).find(x => x.id === tenantId(req));
-  if (!t || !/\bINOS\b/i.test(String(t.name || ""))) return null;
-  if (!((t.modules || []).includes("payroll"))) return null;
+  if (!t || !((t.modules || []).includes("payroll"))) return null;
   const regs = mine(db.payRegimes, req);
-  return regs.find(r => r.id === REGIME_ID) || regs.find(r => /^\s*INOS\b/i.test(String(r.name || ""))) || null;
+  const reg = regs.find(r => r.id === REGIME_ID) || regs.find(r => /^\s*INOS\b/i.test(String(r.name || ""))) || null;
+  if (!reg) return null;
+  const u = (db.users || []).find(x => x.id === (req.user && req.user.id)) || req.user || {};
+  const roles = require("../rbac").rolesOf(u);
+  if (!roles.some(r => ["ADM", "CD", "RJ", "RP", "SADM"].includes(r))) {
+    const pfs = new Set(mine(db.employees, req).filter(e => e.payRegimeId === reg.id).map(e => e.portfolioId).filter(Boolean));
+    if (!((u.portfolioIds || []).some(p => pfs.has(p)))) return null;
+  }
+  return reg;
 }
 
 const READ = allow("ADM", "RP", "GPF", "CD", "RJ");
@@ -296,11 +308,15 @@ const dLong = (iso) => { const d = new Date(iso + "T00:00:00Z"); return `${Strin
 const dShort = (iso) => { const d = new Date(iso + "T00:00:00Z"); return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${d.getUTCFullYear()}`; };
 const LEGEND = "R = Repos      AB = Absent      C = Congé      M = Malade      P = Permission      SD = Sanction Disciplinaire";
 const fH = (h) => H.fmtH(h);
+/** Société cliente des documents : le portefeuille des salariés INOS (« INOS SARL »), jamais le tenant gestionnaire. */
 function companyOf(req) {
+  const emps = employeesOf(req);
+  const pid = emps.map(e => e.portfolioId).find(Boolean);
+  const pf = pid ? mine(db.portfolios, req).find(p => p.id === pid) : null;
   const t = (db.tenants || []).find(x => x.id === tenantId(req));
-  let logo = ""; try { logo = ((require("./settings").settings(tenantId(req)) || {}).branding || {}).logo || ""; } catch (e) {}
+  const name = (pf && pf.name) || (t && /\bINOS\b/i.test(String(t.name || "")) ? t.name : "INOS SARL");
   const lh = letterheadOf(req);
-  return { name: (t && t.name) || "INOS SARL", logo, letterhead: lh ? { full: lh.full, header: lh.header, footer: lh.footer } : null };
+  return { name, logo: "", letterhead: lh ? { full: lh.full, header: lh.header, footer: lh.footer } : null };
 }
 function weekSpec(req, s, n) {
   const { pw, rows } = compute(req, s); const w = pw.weeks[n - 1]; if (!w) return null;
