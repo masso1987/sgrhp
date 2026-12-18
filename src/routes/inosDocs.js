@@ -254,4 +254,62 @@ async function render(spec, format) {
   if (format === "xlsx") return { buf: await toXlsx(spec), mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ext: "xlsx" };
   throw new Error("Format inconnu");
 }
-module.exports = { render, layoutHead };
+/* Modèle Excel de saisie du pointage d'une période : une feuille « Mode d'emploi », puis une feuille par semaine
+ * (salariés, dates et jours fériés déjà en place), dans la disposition que lit l'import (jour = 3 colonnes In / Out / t).
+ * t = { company, periodLabel, weeks: [{ n, title, days: [{ date, label, holiday, sunday } | null] }],
+ *       employees: [{ n, matricule, name }], codes: [[code, libellé]], rules: [texte] } */
+async function templateXlsx(t) {
+  const ExcelJS = require("exceljs");
+  const wb = new ExcelJS.Workbook(); wb.creator = t.company;
+  const thin = { style: "thin", color: { argb: "FF9CA3AF" } }, border = { top: thin, left: thin, bottom: thin, right: thin };
+  const fill = (argb) => ({ type: "pattern", pattern: "solid", fgColor: { argb } });
+  // Mode d'emploi (aucune date au format JJ/MM/AAAA ici : l'import ignore cette feuille)
+  const h = wb.addWorksheet("Mode d'emploi");
+  h.getColumn(1).width = 16; h.getColumn(2).width = 100;
+  const line = (a, b, bold) => { const r = h.addRow([a, b]); r.font = { bold: !!bold }; r.alignment = { wrapText: true, vertical: "top" }; return r; };
+  line(`MODÈLE DE POINTAGE — ${t.company}`, t.periodLabel, true).font = { bold: true, size: 13 };
+  h.addRow([]);
+  line("Étapes", "", true);
+  ["1. Remplissez une feuille par semaine (onglets en bas). Ne modifiez pas les lignes d'en-tête, les noms ni les matricules.",
+   "2. Pour chaque jour : heure d'entrée dans « In », heure de sortie dans « Out » (ex. 08H, 8h30, 17:00). Sortie avant l'entrée = le lendemain (ex. 18H → 06H).",
+   "3. Un jour non travaillé : le code dans « In » (R, AB, C, MJ, M, P, SD). La colonne « t » est calculée par l'application : laissez-la vide.",
+   "4. Les jours fériés sont signalés en bleu dans l'en-tête : laissez-les vides s'ils ne sont pas travaillés (payés 8 h du lundi au vendredi).",
+   "5. Dans l'application : RH → Pointage → « Importer un fichier Excel ». Un aperçu s'affiche avant l'enregistrement ; les cases vides ne modifient rien."]
+    .forEach(x => line("", x));
+  h.addRow([]); line("Codes", "", true);
+  t.codes.forEach(([c, l]) => line(c, l));
+  h.addRow([]); line("Règles", "", true);
+  t.rules.forEach(x => line("", x));
+  // Une feuille par semaine
+  for (const w of t.weeks) {
+    const ws = wb.addWorksheet("Semaine " + w.n, { views: [{ state: "frozen", xSplit: 3, ySplit: 3 }] });
+    const nCols = 3 + 3 * w.days.length + 1;
+    ws.getColumn(1).width = 5; ws.getColumn(2).width = 12; ws.getColumn(3).width = 28;
+    for (let c = 4; c < nCols; c++) ws.getColumn(c).width = (c - 4) % 3 === 2 ? 5 : 7;
+    ws.getColumn(nCols).width = 9;
+    ws.mergeCells(1, 1, 1, nCols); const tc = ws.getCell(1, 1); tc.value = w.title; tc.font = { bold: true, size: 12 }; tc.alignment = { horizontal: "center" };
+    ws.getRow(2).height = 32;
+    const hd = (r, c, v, f) => { const x = ws.getCell(r, c); x.value = v; x.font = { bold: true, size: 9 }; x.alignment = { horizontal: "center", vertical: "middle", wrapText: true }; x.border = border; x.fill = fill(f || "FFE5E7EB"); };
+    hd(2, 1, "N°"); hd(2, 2, "Matricule"); hd(2, 3, "Nom du personnel"); ws.mergeCells(2, 1, 3, 1); ws.mergeCells(2, 2, 3, 2); ws.mergeCells(2, 3, 3, 3);
+    w.days.forEach((d, i) => {
+      const c = 4 + 3 * i; const col = !d ? "FFF3F4F6" : d.holiday ? "FFDBEAFE" : d.sunday ? "FFFEF3C7" : "FFE5E7EB";
+      ws.mergeCells(2, c, 2, c + 2); hd(2, c, d ? d.label : "hors période", col);
+      ["In", "Out", "t"].forEach((x, k) => hd(3, c + k, x, col));
+    });
+    hd(2, nCols, "Total"); ws.mergeCells(2, nCols, 3, nCols);
+    t.employees.forEach((e, r) => {
+      const row = ws.getRow(4 + r); row.getCell(1).value = e.n; row.getCell(2).value = e.matricule || ""; row.getCell(3).value = e.name;
+      for (let c = 1; c <= nCols; c++) { const x = row.getCell(c); x.border = border; x.font = { size: 10 };
+        if (c > 3 && c < nCols) { const i = Math.floor((c - 4) / 3), k = (c - 4) % 3, d = w.days[i];
+          x.alignment = { horizontal: "center" };
+          if (!d || k === 2) x.fill = fill("FFF3F4F6"); else if (d.holiday) x.fill = fill("FFEFF6FF"); else if (d.sunday) x.fill = fill("FFFFFBEB");
+          if (k < 2 && d) x.numFmt = "@"; } }   // texte : « 08H » reste tel quel
+      row.getCell(nCols).fill = fill("FFF3F4F6");
+    });
+    const lr = ws.addRow([]); const l2 = ws.addRow(["", "", "Codes : " + t.codes.map(([c, l]) => c + " = " + l).join("   ·   ")]); l2.getCell(3).font = { italic: true, size: 9 };
+    ws.pageSetup = { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  }
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+module.exports = { render, layoutHead, templateXlsx };

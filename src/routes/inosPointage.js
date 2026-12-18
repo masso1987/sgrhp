@@ -15,7 +15,7 @@ const { db, save, id, mine, stamp, tenantId } = require("../store");
 const { allow } = require("../rbac");
 const { audit } = require("../audit");
 const H = require("../payroll/inosHours");
-const { render } = require("./inosDocs");
+const { render, templateXlsx } = require("./inosDocs");
 
 if (!db.inosTimesheets) db.inosTimesheets = [];
 if (!db.inosLetterheads) db.inosLetterheads = [];   // papier à en-tête de la société (images, par tenant)
@@ -406,6 +406,29 @@ function paySpec(req, s) {
       "Pause d'1 h déduite si le poste couvre 12h–13h. Non payés : AB, SD, P, M (maladie non justifiée). Salaire de base payé au prorata des heures payées (normales + 8 h par jour C, MJ ou férié non travaillé, du lundi au vendredi) : 176 h = mois complet (30 jours)."],
     signatures: ["D.C.C", "H.O.D", "H.R"], sheet: "Recap paie" };
 }
+/* Modèle Excel vierge de la période (une feuille par semaine), à remplir puis importer. */
+router.get("/:period/template", READ, async (req, res) => {
+  const p = req.params.period; if (!validPeriod(p)) return res.status(400).json({ error: "Période invalide" });
+  const pw = H.periodWeeks(p, 26); const hol = new Map(holidaysOf(req, pw.start, pw.end).map(h => [h.date, h.label]));
+  const co = companyOf(req); const [y, m] = p.split("-").map(Number);
+  const t = {
+    company: co.name, periodLabel: `Paie de ${MONTHS[m - 1].toLowerCase()} ${y} : du ${dLong(pw.start)} au ${dLong(pw.end)}`,
+    weeks: pw.weeks.map(w => ({ n: w.n, title: `POINTAGE ${co.name} — SEMAINE ${w.n} : du ${dLong(w.from)} au ${dLong(w.to)}`,
+      days: w.days.map((d, i) => d ? { date: d, label: `${DAYS[i]} ${dShort(d)}${hol.has(d) ? " — FÉRIÉ (" + hol.get(d) + ")" : ""}`, holiday: hol.has(d), sunday: i === 6 } : null) })),
+    employees: employeesOf(req).map((e, i) => ({ n: i + 1, matricule: e.matricule || "", name: empName(e) })),
+    codes: Object.entries(H.CODES),
+    rules: ["Lundi–vendredi : 8 h normales par jour, au-delà 120 %. Samedi : 8 premières heures 120 %, au-delà 130 %.",
+      "Poste de nuit (début entre 18h et 06h) : 140 % pour tout le poste. Dimanche : 150 %. Pause d'1 h déduite si le poste couvre 12h–13h.",
+      "C (congé) et MJ (maladie justifiée) : 8 h payées du lundi au vendredi. Jour férié non travaillé du lundi au vendredi : 8 h payées.",
+      "AB, SD, P et M (maladie non justifiée) : ni payés ni comptés. Salaire de base : heures payées ÷ 176 h × 30 jours (plafond 30 jours)."],
+  };
+  try {
+    const buf = await templateXlsx(t);
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="Modele_pointage_${p}.xlsx"`);
+    res.send(buf);
+  } catch (e) { res.status(500).json({ error: "Génération impossible : " + e.message }); }
+});
 router.get("/:period/export", READ, async (req, res) => {
   const p = req.params.period; if (!validPeriod(p)) return res.status(400).json({ error: "Période invalide" });
   const s = sheetOf(req, p, false) || blankSheet(req, p);

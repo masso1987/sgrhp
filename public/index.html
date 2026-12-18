@@ -7073,6 +7073,7 @@ async function inosPointageView(){
     <div class="panel" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <label class="note-inline" style="margin:0">Mois de paie</label><input type="month" value="${period}" style="margin:0;max-width:160px" onchange="window._ipPeriod=this.value;inosPointageView()">
       <span>du <b>${ipD(d.start)}</b> au <b>${ipD(d.end)}</b> · ${d.rows.length} salarié(s)</span>
+      <button class="btn ghost sm" onclick="ipTemplate()" title="Fichier Excel de la période à remplir (une feuille par semaine, salariés et jours fériés déjà en place), puis à importer">Télécharger le modèle Excel</button>
       ${canEdit&&!tr?`<button class="btn ghost sm" onclick="document.getElementById('ipXls').click()" title="Feuilles de temps au format du client (une semaine par feuille) : ligne des jours « LUNDI 26/10/2026 », colonnes In / Out / t, un salarié par ligne">Importer un fichier Excel</button><input type="file" id="ipXls" accept=".xlsx,.xls,.xlsm" class="hidden" style="display:none" onchange="ipImport(this)">`:""}
       <span style="margin-left:auto">${tr?`<span class="tag green">Transféré en paie le ${esc(new Date(d.transfer.at).toLocaleDateString("fr-FR"))}</span>`:'<span class="tag gray">Non transféré en paie</span>'}</span></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">${tabs}</div>
@@ -7263,7 +7264,7 @@ async function ipImport(inp){
   let pv; try{ pv=await api("/inos-pointage/"+per+"/import?dryRun=1",{method:"POST",body:fd()}); }
   catch(e){ let m=e.message; if(e.unknown&&e.unknown.length) m+="\n\nNoms non reconnus : "+e.unknown.join(", "); if(e.outside&&e.outside.length) m+="\nDates hors période : "+e.outside.join(", "); return alert(m); }
   const s=pv.summary; const L=[`Fichier « ${s.file} » — période ${per}`, `${s.days} journée(s) lue(s) pour ${s.employees} salarié(s) ; ${s.changed} modifieront la saisie actuelle.`];
-  if(s.sheets&&s.sheets.length) L.push("Feuilles : "+s.sheets.map(x=>`${x.name} (${x.employees} sal.)`).join(", "));
+  const _sh=(s.sheets||[]).filter(x=>x.employees>0); if(_sh.length) L.push("Feuilles : "+_sh.map(x=>`${x.name} (${x.employees} sal.)`).join(", "));
   if(s.unknown.length) L.push("\nNoms non reconnus (ignorés) : "+s.unknown.join(", "));
   if(s.outside.length) L.push("Dates hors période (ignorées) : "+s.outside.join(", "));
   if(s.lockedWeeks.length) L.push("Semaines validées (ignorées) : S"+s.lockedWeeks.join(", S"));
@@ -7272,6 +7273,11 @@ async function ipImport(inp){
   if(!s.applied) return alert(L.join("\n")+"\n\nRien à importer.");
   if(!confirm(L.join("\n")+"\n\nImporter ces "+s.applied+" journée(s) ?")) return;
   try{ const r=await api("/inos-pointage/"+per+"/import",{method:"POST",body:fd()}); alert(`Import terminé : ${r.summary.applied} journée(s) enregistrée(s), ${r.summary.changed} modifiée(s).`); inosPointageView(); }catch(e){ alert(e.message); }
+}
+async function ipTemplate(){
+  try{ const r=await fetch(`/api/inos-pointage/${window._ipPeriod}/template`,{headers:{Authorization:"Bearer "+TOKEN}}); if(!r.ok){ const j=await r.json().catch(()=>({})); throw new Error(j.error||("Erreur "+r.status)); }
+    const a=document.createElement("a"); a.href=URL.createObjectURL(await r.blob()); a.download=`Modele_pointage_${window._ipPeriod}.xlsx`; a.click(); }
+  catch(e){ alert(e.message); }
 }
 async function ipExport(doc,n,fmt){
   const url=`/api/inos-pointage/${window._ipPeriod}/export?doc=${doc}&n=${n||""}&format=${fmt}`;
