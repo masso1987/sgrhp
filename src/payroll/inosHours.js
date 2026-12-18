@@ -67,15 +67,22 @@ function splitDay(dateIso, cell) {
   return out;
 }
 
-/** Totaux d'un salarié sur une liste de jours { date, cell }. */
-function splitDays(days) {
-  const t = { normal: 0, h120: 0, h130: 0, h140: 0, h150: 0, hours: 0, absenceDays: 0, paidLeaveDays: 0, codes: {} , errors: [] };
+/** Totaux d'un salarié sur une liste de jours { date, cell }.
+ * holidays : Set (ou tableau) des dates de jours fériés. Un jour férié du lundi au vendredi non travaillé est payé 8 h
+ * (holidayDays) — une seule fois, même s'il porte un code (C, MJ, AB…) ; il n'est alors pas compté comme absence.
+ * Un jour férié travaillé suit les règles habituelles de ce jour de la semaine. */
+function splitDays(days, holidays) {
+  const hol = holidays instanceof Set ? holidays : new Set(holidays || []);
+  const t = { normal: 0, h120: 0, h130: 0, h140: 0, h150: 0, hours: 0, absenceDays: 0, paidLeaveDays: 0, holidayDays: 0, codes: {} , errors: [] };
   for (const { date, cell } of days) {
     const s = splitDay(date, cell);
     for (const k of ["normal", "h120", "h130", "h140", "h150", "hours"]) t[k] += s[k];
-    if (s.code) { t.codes[s.code] = (t.codes[s.code] || 0) + 1; if (s.unpaid) t.absenceDays++;
-      const dow = new Date(date + "T00:00:00Z").getUTCDay();
-      if (PAID_LEAVE.includes(s.code) && dow >= 1 && dow <= 5) t.paidLeaveDays++; }
+    const dow = new Date(date + "T00:00:00Z").getUTCDay(), weekday = dow >= 1 && dow <= 5;
+    const offHoliday = hol.has(date) && weekday && !s.hours && !s.error;
+    if (offHoliday) t.holidayDays++;
+    if (s.code) { t.codes[s.code] = (t.codes[s.code] || 0) + 1;
+      if (s.unpaid && !hol.has(date)) t.absenceDays++;
+      if (PAID_LEAVE.includes(s.code) && weekday && !offHoliday) t.paidLeaveDays++; }
     if (s.error) t.errors.push(date + " : " + s.error);
   }
   for (const k of ["normal", "h120", "h130", "h140", "h150", "hours"]) t[k] = Math.round(t[k] * 100) / 100;

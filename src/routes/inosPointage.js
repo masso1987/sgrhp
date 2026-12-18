@@ -19,6 +19,8 @@ const { render } = require("./inosDocs");
 
 if (!db.inosTimesheets) db.inosTimesheets = [];
 if (!db.inosLetterheads) db.inosLetterheads = [];   // papier à en-tête de la société (images, par tenant)
+if (!db.inosHolidays) db.inosHolidays = [];         // corrections des jours fériés par la société : { added: [{date,label}], removed: [date] }
+const CMH = require("../payroll/cmHolidays");
 
 const REGIME_ID = "preg_cvej7c9";   // régime INOS en production
 /* INOS paie à l'heure : le salaire de base (1000) est payé au prorata des heures payées, 176 h = mois complet
@@ -86,8 +88,11 @@ const blankSheet = (req, period) => { const pw = H.periodWeeks(period, 26); retu
 const log = (s, req, action, extra) => { s.history.push(Object.assign({ action }, who(req), extra || {})); if (s.history.length > 300) s.history = s.history.slice(-300); };
 
 /** Calcule tout : heures par jour, total par semaine, récap du mois, ventilation paie. */
+const holidayOverrides = (req) => mine(db.inosHolidays, req)[0] || { added: [], removed: [] };
+const holidaysOf = (req, start, end) => CMH.holidaysBetween(start, end, holidayOverrides(req));
 function compute(req, s) {
   const pw = H.periodWeeks(s.period, s.startDay || 26);
+  const holidays = holidaysOf(req, pw.start, pw.end); const hol = new Set(holidays.map(h => h.date));
   const emps = employeesOf(req);
   const rows = emps.map((e, i) => {
     const ec = s.cells[e.id] || {};
@@ -96,20 +101,20 @@ function compute(req, s) {
       return { n: w.n, days, total: Math.round(days.reduce((a, d) => a + (d ? d.hours : 0), 0) * 100) / 100 };
     });
     const all = []; pw.weeks.forEach(w => w.days.forEach(d => { if (d) all.push({ date: d, cell: ec[d] || null }); }));
-    const split = H.splitDays(all);
-    const missing = all.filter(x => H.dayHours(x.cell).empty).length;
-    // Salaire de base à l'heure : heures normales + 8 h par jour C ou MJ du lundi au vendredi, plafond 176 h.
-    const paidLeaveDays = split.paidLeaveDays;
-    const paidHours = Math.min(FULL_MONTH_HOURS, Math.round((split.normal + H.PAID_LEAVE_HOURS * paidLeaveDays) * 100) / 100);
-    const pay = { paidLeaveDays, paidHours, paidDays: paidDays(paidHours) };
+    const split = H.splitDays(all, hol);
+    const missing = all.filter(x => H.dayHours(x.cell).empty && !hol.has(x.date)).length;
+    // Salaire de base à l'heure : heures normales + 8 h par jour C ou MJ et par jour férié non travaillé, du lundi au vendredi, plafond 176 h.
+    const paidLeaveDays = split.paidLeaveDays, holidayDays = split.holidayDays;
+    const paidHours = Math.min(FULL_MONTH_HOURS, Math.round((split.normal + H.PAID_LEAVE_HOURS * (paidLeaveDays + holidayDays)) * 100) / 100);
+    const pay = { paidLeaveDays, holidayDays, paidHours, paidDays: paidDays(paidHours) };
     return { n: i + 1, employeeId: e.id, matricule: e.matricule || "", name: empName(e), position: String(e.position || "").toUpperCase(), weeks, split, missing, pay };
   });
-  return { pw, rows };
+  return { pw, rows, holidays };
 }
 
 function view(req, s, saved) {
-  const { pw, rows } = compute(req, s);
-  return { saved, period: s.period, start: s.start, end: s.end, regime: { id: req.inosRegime.id, name: req.inosRegime.name },
+  const { pw, rows, holidays } = compute(req, s);
+  return { saved, holidays, period: s.period, start: s.start, end: s.end, regime: { id: req.inosRegime.id, name: req.inosRegime.name },
     weeks: pw.weeks.map((w, i) => Object.assign({ n: w.n, from: w.from, to: w.to, days: w.days }, (s.weeks[i] || { status: "BROUILLON" }))),
     recap: s.recap, pay: s.pay, transfer: s.transfer, history: (s.history || []).slice(-30).reverse(), rows, codes: H.CODES, unpaidCodes: H.UNPAID };
 }
@@ -136,6 +141,27 @@ router.put("/letterhead", allow("ADM"), (req, res) => {
 router.delete("/letterhead", allow("ADM"), (req, res) => {
   const tid = tenantId(req); db.inosLetterheads = db.inosLetterheads.filter(x => (x.tenantId || "t1") !== tid); save();
   audit(req.user, "CONFIG_CHANGED", "InosLetterhead", tid, { removed: true }); res.json({ ok: true });
+});
+
+/* ---- Jours fériés (Cameroun) : liste légale + corrections de la société (fêtes musulmanes fixées par décret,
+ * jour férié exceptionnel déclaré par le Président de la République…). */
+router.get("/holidays", READ, (req, res) => {
+  const y = Number(req.query.year) || new Date().getFullYear(); if (y < 2000 || y > 2100) return res.status(400).json({ error: "Année invalide" });
+  const ov = holidayOverrides(req);
+  res.json({ year: y, holidays: CMH.holidaysBetween(`${y}-01-01`, `${y}-12-31`, ov), legal: CMH.legalHolidays(y), removed: (ov.removed || []).filter(d => d.startsWith(y + "-")),
+    overrides: { added: ov.added || [], removed: ov.removed || [] } });
+});
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+router.put("/holidays", allow("ADM"), (req, res) => {
+  const b = req.body || {};
+  const added = (Array.isArray(b.added) ? b.added : []).filter(a => a && DATE_RE.test(a.date)).map(a => ({ date: a.date, label: String(a.label || "Jour férié").slice(0, 80) }));
+  const removed = (Array.isArray(b.removed) ? b.removed : []).filter(d => DATE_RE.test(d));
+  if (added.length > 100 || removed.length > 100) return res.status(400).json({ error: "Trop de dates" });
+  let o = mine(db.inosHolidays, req)[0];
+  if (!o) { o = stamp({ id: id("ihol") }, req); db.inosHolidays.push(o); }
+  o.added = added; o.removed = removed; o.by = req.user.id; o.at = nowIso(); save();
+  audit(req.user, "CONFIG_CHANGED", "InosHolidays", o.id, { added: added.length, removed: removed.length });
+  res.json({ added: o.added, removed: o.removed });
 });
 
 router.get("/status", READ, (req, res) => {
@@ -331,12 +357,13 @@ function companyOf(req) {
   return { name, logo: "", letterhead: lh ? { full: lh.full, header: lh.header, footer: lh.footer } : null };
 }
 function weekSpec(req, s, n) {
-  const { pw, rows } = compute(req, s); const w = pw.weeks[n - 1]; if (!w) return null;
+  const { pw, rows, holidays } = compute(req, s); const w = pw.weeks[n - 1]; if (!w) return null;
+  const hol = new Map(holidays.map(h => [h.date, h.label]));
   const co = companyOf(req); const nd = w.days.filter(Boolean).length;
   const title = `PERSONNEL PERMANENT INOS : heures de travail du ${dLong(w.from)} au ${dLong(w.to)} (${String(nd).padStart(2, "0")} jours)`;
   const head = [
     [{ t: "N", rs: 4 }, { t: "Nom du Personnel " + co.name, rs: 4 }, { t: title, cs: 21 }, { t: "Total Heures De Travail", rs: 4 }, { t: "Signature", cs: 3, rs: 2 }],
-    w.days.map((d, i) => ({ t: d ? `${DAYS[i]} ${dShort(d)}` : "", cs: 3, rs: 2 })),
+    w.days.map((d, i) => ({ t: d ? `${DAYS[i]} ${dShort(d)}${hol.has(d) ? " — FÉRIÉ" : ""}` : "", cs: 3, rs: 2 })),
     [{ t: "Personnel INOS", rs: 2 }, { t: "Superv INOS", rs: 2 }, { t: "DCC", rs: 2 }],
     [].concat(...w.days.map(() => [{ t: "In" }, { t: "Out" }, { t: "t" }])),
   ];
@@ -366,7 +393,7 @@ function paySpec(req, s) {
   const { rows } = compute(req, s); const co = companyOf(req);
   const [y, m] = s.period.split("-").map(Number);
   const head = [
-    [{ t: "N°", rs: 2 }, { t: "NOM PERSONNEL PERMANENT", rs: 2 }, { t: "FONCTION", rs: 2 }, { t: "TOTAL HEURES", rs: 2 }, { t: "HEURES NORMALES", rs: 2 }, { t: "HEURES SUPPLÉMENTAIRES", cs: 4 }, { t: "JOURS NON PAYÉS (AB/SD/P/M)", rs: 2 }, { t: "HEURES PAYÉES (normales + C/MJ lun.–ven. × 8 h)", rs: 2 }, { t: "JOURS PAYÉS (h payées × 30 ÷ 176)", rs: 2 }],
+    [{ t: "N°", rs: 2 }, { t: "NOM PERSONNEL PERMANENT", rs: 2 }, { t: "FONCTION", rs: 2 }, { t: "TOTAL HEURES", rs: 2 }, { t: "HEURES NORMALES", rs: 2 }, { t: "HEURES SUPPLÉMENTAIRES", cs: 4 }, { t: "JOURS NON PAYÉS (AB/SD/P/M)", rs: 2 }, { t: "HEURES PAYÉES (normales + C/MJ/fériés lun.–ven. × 8 h)", rs: 2 }, { t: "JOURS PAYÉS (h payées × 30 ÷ 176)", rs: 2 }],
     [{ t: "120 % (1083)" }, { t: "130 % (1088)" }, { t: "140 % NUIT (1092)" }, { t: "150 % DIM. (1096)" }],
   ];
   const n = (x) => x ? String(x).replace(".", ",") : "";
@@ -376,7 +403,7 @@ function paySpec(req, s) {
     total: [[{ t: "TOTAL", cs: 3 }, fH(sum("hours")), fH(sum("normal")), n(sum("h120")), n(sum("h130")), n(sum("h140")), n(sum("h150")), n(sum("absenceDays")), "", ""]],
     colW: [3, 16, 9, 7, 7, 7, 7, 8, 8, 7, 8, 8],
     legend: ["Lundi–vendredi : 8 h normales par jour, au-delà 120 %. Samedi : 8 premières heures 120 %, au-delà 130 %. Poste de nuit (début entre 18h et 06h) : 140 %. Dimanche : 150 %.",
-      "Pause d'1 h déduite si le poste couvre 12h–13h. Non payés : AB, SD, P, M (maladie non justifiée). Salaire de base payé au prorata des heures payées (normales + 8 h par jour C ou MJ du lundi au vendredi) : 176 h = mois complet (30 jours)."],
+      "Pause d'1 h déduite si le poste couvre 12h–13h. Non payés : AB, SD, P, M (maladie non justifiée). Salaire de base payé au prorata des heures payées (normales + 8 h par jour C, MJ ou férié non travaillé, du lundi au vendredi) : 176 h = mois complet (30 jours)."],
     signatures: ["D.C.C", "H.O.D", "H.R"], sheet: "Recap paie" };
 }
 router.get("/:period/export", READ, async (req, res) => {
