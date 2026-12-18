@@ -239,10 +239,11 @@ router.post("/:period/weeks/:n/:action(validate|reopen)", WRITE, (req, res) => {
   const s = sheetOf(req, p, true); const n = Number(req.params.n); const w = s.weeks[n - 1];
   if (!w) return res.status(404).json({ error: "Semaine inconnue" });
   if (req.params.action === "validate") {
-    const { rows } = compute(req, s);
+    const { rows, holidays } = compute(req, s); const hol = new Set(holidays.map(h => h.date));
     const bad = rows.filter(r => r.weeks[n - 1].days.some(d => d && d.error)).map(r => r.name);
     if (bad.length) return res.status(400).json({ error: "Heures incomplètes pour : " + bad.join(", ") });
-    const miss = rows.filter(r => r.weeks[n - 1].days.some(d => d && !d.code && !d.hours && !d.in)).map(r => r.name);
+    // Jour vide = non renseigné, sauf un jour férié (vide = non travaillé, payé 8 h du lundi au vendredi).
+    const miss = rows.filter(r => r.weeks[n - 1].days.some(d => d && !d.code && !d.hours && !d.in && !hol.has(d.date))).map(r => r.name);
     if (miss.length && !(req.body && req.body.force)) return res.status(409).json({ error: `Jours non renseignés pour ${miss.length} salarié(s) : ${miss.slice(0, 6).join(", ")}${miss.length > 6 ? "…" : ""}`, needForce: true });
     Object.assign(w, { status: "VALIDÉE", validated: who(req), signatory: String((req.body && req.body.signatory) || "").slice(0, 120) });
     log(s, req, "Semaine " + n + " validée");
