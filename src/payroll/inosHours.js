@@ -12,8 +12,12 @@
  *  - Codes du jour : R repos, AB absent, C congé, M malade, P permission, SD sanction disciplinaire.
  *    AB, SD et P sont des jours d'absence non payés (déduits du salaire de base) ; R, C et M ne le sont pas.
  */
-const CODES = { R: "Repos", AB: "Absent", C: "Congé", M: "Malade", P: "Permission", SD: "Sanction disciplinaire" };
-const UNPAID = ["AB", "SD", "P"];
+const CODES = { R: "Repos", AB: "Absent", C: "Congé", M: "Malade (non justifié)", MJ: "Malade justifié", P: "Permission", SD: "Sanction disciplinaire" };
+/** Jours non payés (et non comptés) : absence, sanction, permission, maladie non justifiée. */
+const UNPAID = ["AB", "SD", "P", "M"];
+/** Jours payés 8 h dans le salaire de base, du lundi au vendredi seulement ; jamais comptés dans les heures pointées. */
+const PAID_LEAVE = ["C", "MJ"];
+const PAID_LEAVE_HOURS = 8;
 const NIGHT_FROM = 18 * 60, NIGHT_TO = 6 * 60;
 const BREAK_FROM = 12 * 60, BREAK_TO = 13 * 60;
 
@@ -65,11 +69,13 @@ function splitDay(dateIso, cell) {
 
 /** Totaux d'un salarié sur une liste de jours { date, cell }. */
 function splitDays(days) {
-  const t = { normal: 0, h120: 0, h130: 0, h140: 0, h150: 0, hours: 0, absenceDays: 0, codes: {} , errors: [] };
+  const t = { normal: 0, h120: 0, h130: 0, h140: 0, h150: 0, hours: 0, absenceDays: 0, paidLeaveDays: 0, codes: {} , errors: [] };
   for (const { date, cell } of days) {
     const s = splitDay(date, cell);
     for (const k of ["normal", "h120", "h130", "h140", "h150", "hours"]) t[k] += s[k];
-    if (s.code) { t.codes[s.code] = (t.codes[s.code] || 0) + 1; if (s.unpaid) t.absenceDays++; }
+    if (s.code) { t.codes[s.code] = (t.codes[s.code] || 0) + 1; if (s.unpaid) t.absenceDays++;
+      const dow = new Date(date + "T00:00:00Z").getUTCDay();
+      if (PAID_LEAVE.includes(s.code) && dow >= 1 && dow <= 5) t.paidLeaveDays++; }
     if (s.error) t.errors.push(date + " : " + s.error);
   }
   for (const k of ["normal", "h120", "h130", "h140", "h150", "hours"]) t[k] = Math.round(t[k] * 100) / 100;
@@ -100,4 +106,4 @@ function periodWeeks(period, startDay) {
   return { start, end, weeks };
 }
 
-module.exports = { CODES, UNPAID, parseTime, fmtTime, fmtH, dayHours, splitDay, splitDays, periodBounds, periodWeeks };
+module.exports = { CODES, UNPAID, PAID_LEAVE, PAID_LEAVE_HOURS, parseTime, fmtTime, fmtH, dayHours, splitDay, splitDays, periodBounds, periodWeeks };

@@ -1388,6 +1388,15 @@ function fieldsForSheet(req, portfolioId){
   return mine(db.bordereauFields, req).filter(f => f.active!==false && (!f.portfolioId || f.portfolioId===portfolioId))
     .sort((a,b)=>(a.order||0)-(b.order||0));
 }
+/* Bordereaux désactivables par société : fonctionnalité « bordereaux » décochée par le super-administrateur
+ * (tenant.disabledFeatures, écran Sociétés → fonctionnalités). Ex. INOS SARL, dont les heures viennent du pointage :
+ * évite que les heures supplémentaires arrivent deux fois en paie. */
+const _bordTenant = (req) => (db.tenants || []).find(t => t.id === ((req.user && req.user.tenantId) || "t1"));
+router.use(["/bordereaux", "/bordereau-fields"], (req, res, next) => {
+  const t = _bordTenant(req);
+  if (t && (t.disabledFeatures || []).includes("bordereaux")) return res.status(403).json({ error: "Bordereaux désactivés pour votre organisation - contactez le super-administrateur." });
+  next();
+});
 router.get("/bordereau-fields", allow("RP","ADM","GPF","CD","RJ"), (req,res)=>{
   const { portfolioId } = req.query;
   let list=mine(db.bordereauFields, req);

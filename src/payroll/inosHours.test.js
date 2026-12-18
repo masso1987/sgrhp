@@ -39,7 +39,7 @@ const tot = (t) => [t.hours, t.normal, t.h120, t.h130, t.h140, t.h150, t.absence
 // ABANG EYONG S1 : 08H-22H, 08H-17H, 08H-17H, AB, 08H-17H, 08H-17H, R → 45H
 eq("ABANG EYONG S1", tot(H.splitDays(row([["08H", "22H"], ["08H", "17H"], ["08H", "17H"], "AB", ["08H", "17H"], ["08H", "17H"], "R"]))), [45, 32, 13, 0, 0, 0, 1]);
 // SANGO MBAH S1 : 08H-00H, 00H-06H, 08H-17H, 08H-17H, M, M, R → 37H
-eq("SANGO MBAH S1", tot(H.splitDays(row([["08H", "00H"], ["00H", "06H"], ["08H", "17H"], ["08H", "17H"], "M", "M", "R"]))), [37, 24, 7, 0, 6, 0, 0]);
+eq("SANGO MBAH S1", tot(H.splitDays(row([["08H", "00H"], ["00H", "06H"], ["08H", "17H"], ["08H", "17H"], "M", "M", "R"]))), [37, 24, 7, 0, 6, 0, 2]); // 2 jours M (non justifiés) = non payés
 // TAMBE LEVIS S1 : 08H-00H, R, 08H-19H, 08H-17H, 08H-17H, 08H-17H, R → 49H
 eq("TAMBE LEVIS S1", tot(H.splitDays(row([["08H", "00H"], "R", ["08H", "19H"], ["08H", "17H"], ["08H", "17H"], ["08H", "17H"], "R"]))), [49, 32, 17, 0, 0, 0, 0]);
 // MBUH BLESS S1 : lun-ven 08H-17H, R samedi, dimanche 08H-17H → 48H dont 8 à 150
@@ -49,6 +49,16 @@ eq("FOBASSO S1", tot(H.splitDays(row([["08H", "17H"], ["08H", "17H"], ["08H", "1
 // KEMAKEU YVAN S2 (02-08/11) : 4 jours, P, P, R → 2 jours d'absence non payés
 const w2 = ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-07", "2026-11-08"];
 eq("KEMAKEU YVAN S2", tot(H.splitDays(["08H", "08H", "08H", "08H", "P", "P", "R"].map((x, i) => ({ date: w2[i], cell: x === "08H" ? c("08H", "17H") : { code: x } })))), [32, 32, 0, 0, 0, 0, 2]);
+
+// 3b) Congé / maladie : 8 h payées du lundi au vendredi (C, MJ), jamais comptées dans les heures pointées
+{ const wk = (codes) => H.splitDays(codes.map((x, i) => ({ date: w2[i], cell: x === "08H" ? c("08H", "17H") : { code: x } })));
+  const a = wk(["C", "C", "C", "C", "C", "C", "C"]);
+  eq("C toute la semaine : 5 jours payés (lun.–ven.), 0 h pointée", [a.paidLeaveDays, a.hours, a.normal, a.absenceDays], [5, 0, 0, 0]);
+  const b = wk(["MJ", "MJ", "M", "M", "08H", "MJ", "R"]);
+  eq("MJ lun.–mar. payés, MJ samedi non, M non justifié = non payé", [b.paidLeaveDays, b.absenceDays, b.hours], [2, 2, 8]);
+  const d = wk(["AB", "08H", "08H", "08H", "08H", "R", "R"]);
+  eq("AB : ni payé ni compté", [d.paidLeaveDays, d.absenceDays, d.hours], [0, 1, 32]);
+  eq("Code MJ reconnu", H.dayHours({ code: "mj" }).code, "MJ"); }
 
 // 4) Période et semaines
 eq("bornes nov. 2026", H.periodBounds("2026-11"), { start: "2026-10-26", end: "2026-11-25" });

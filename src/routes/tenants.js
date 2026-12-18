@@ -50,6 +50,7 @@ const FEATURE_CATALOGUE = [
   { key: "payfiche", label: "Fiche individuelle", module: "payroll" },
   { key: "payetats", label: "Livre & états de paie", module: "payroll" },
   { key: "ga", label: "Gestion Avancée (G.A.)", module: "payroll" },
+  { key: "bordereaux", label: "Bordereaux & contrôle paie (et colonnes du bordereau)", module: "payroll" },
   { key: "billing", label: "Annexes de facturation", module: "invoicing" },
   { key: "invoices", label: "Factures", module: "invoicing" },
   { key: "billingcfg", label: "Config facturation", module: "invoicing" },

@@ -1488,9 +1488,9 @@ const NAV = [
   { k: "salaryanalysis", label: "Analyse salariale", sec: "Simulation", roles: ["ADM","CD","RJ","GPF","RP"], grp: "rh" },
   { k: "expiring", label: "Alertes d’expiration", sec: "Suivi", roles: ["ADM","CD","RJ","GPF"], grp: "rh" },
   { k: "inospointage", label: "Pointage (semaines & récap)", sec: "Pointage", roles: ["ADM","CD","RJ","GPF","RP"], tmodule: "payroll", flag: "inosPointage", grp: "rh" },
-  { k: "bordereaux", label: "Bordereaux & contrôle paie", sec: "Contrôle paie", roles: ["ADM","CD","RJ","GPF","RP"], tmodule: "payroll", grp: "rh" },
+  { k: "bordereaux", label: "Bordereaux & contrôle paie", sec: "Contrôle paie", roles: ["ADM","CD","RJ","GPF","RP"], tmodule: "payroll", grp: "rh", feat: "bordereaux" },
   { k: "acomptes", label: "Acomptes sur salaire", sec: "Contrôle paie", roles: ["ADM","CD","RJ","GPF","RP"], tmodule: "payroll", grp: "rh" },
-  { k: "bordfields", label: "Colonnes du bordereau", sec: "Contrôle paie", roles: ["ADM"], tmodule: "payroll", grp: "rh" },
+  { k: "bordfields", label: "Colonnes du bordereau", sec: "Contrôle paie", roles: ["ADM"], tmodule: "payroll", grp: "rh", feat: "bordereaux" },
   { k: "conventions", label: "Conventions collectives", sec: "Configuration", roles: ["ADM"], grp: "rh" },
 
   { k: "reports", label: "Reports & KPIs", roles: ["CD","RJ","ADM"], grp: "rapports" },
@@ -1649,6 +1649,7 @@ async function boot() {
     ME.smqManager = !!meFull.smqManager;
     ME.tenantName = meFull.tenantName || "";
     ME.flags = meFull.flags || [];   /* fonctionnalités propres à la société (ex. pointage INOS) */
+    ME.disabledFeatures = meFull.disabledFeatures || [];   /* fonctionnalités décochées par le super-administrateur (ex. bordereaux) */
     sessionStorage.setItem("me", JSON.stringify(ME));
     armIdle(meFull.idleMinutes || 120);
     phInit(meFull);
@@ -1690,7 +1691,7 @@ function buildNav() {
   const _allRoles = [ME.role].concat(ME.extraRoles || []);
   const _roleMods = _allRoles.map(r => _MODROLE[r]).filter(Boolean);
   const _baseRoles = _allRoles.filter(r => !_MODROLE[r]);
-  NAV_VISIBLE = NAV.filter(n => !n.hidden && (!n.flag || (ME.flags || []).includes(n.flag)) && (
+  NAV_VISIBLE = NAV.filter(n => !n.hidden && (!n.flag || (ME.flags || []).includes(n.flag)) && !(n.feat && (ME.disabledFeatures || []).includes(n.feat)) && (
     (_roleMods.includes(n.module) && (ME.modules || []).includes(n.module) && !((ME.disabledFeatures || []).includes(n.k)))
     || (_baseRoles.length && (n.roles || []).some(r => _baseRoles.includes(r)) && (!n.module || (ME.modules || []).includes(n.module)) && (!n.tmodule || ((ME.tenantModules&&ME.tenantModules.length?ME.tenantModules:(ME.modules||[]))).includes(n.tmodule)) && (!n.cap || _adm || (n.grp === "qualite" && _smqFull) || (ME.permissions || []).includes(n.cap)) && !((ME.disabledFeatures || []).includes(n.k)))));
   NAV_PRESENT = NAV_GROUPS.filter(G =>NAV_VISIBLE.some(n => (n.grp || "admin") === G.g));
@@ -7139,7 +7140,7 @@ function ipWeekHtml(d,n,canEdit){
       ${canEdit&&!val?`<button class="btn p sm" onclick="ipAction('weeks/${n}/validate')">Valider la semaine</button>`:""}
       ${canEdit&&val&&!d.transfer?`<button class="btn ghost sm" onclick="ipAction('weeks/${n}/reopen')">Rouvrir</button>`:""}</div>
     <div style="overflow:auto"><table class="compact" style="font-size:12px"><thead><tr><th rowspan="2">N</th><th rowspan="2">Nom</th>${head1}<th rowspan="2">Total</th></tr><tr>${head2}</tr></thead><tbody>${rows}</tbody></table></div>
-    <div class="note-inline" style="margin-top:6px">Codes : R = Repos · AB = Absent · C = Congé · M = Malade · P = Permission · SD = Sanction disciplinaire. Saisissez le code dans « In ». Pause d'1 h déduite si le poste couvre 12h–13h ; sortie ≤ entrée = lendemain (08H–00H = 15H).</div></div>`;
+    <div class="note-inline" style="margin-top:6px">Codes : R = Repos · AB = Absent · C = Congé · MJ = Malade justifié · M = Malade non justifié · P = Permission · SD = Sanction disciplinaire. Saisissez le code dans « In ». C et MJ du lundi au vendredi : 8 h payées dans le salaire de base (non comptées dans les heures pointées) ; AB, SD, P et M : ni payés ni comptés. Pause d'1 h déduite si le poste couvre 12h–13h ; sortie ≤ entrée = lendemain (08H–00H = 15H).</div></div>`;
 }
 function ipRecapHtml(d,canEdit){
   const val=/VALID/.test(d.recap.status), allW=d.weeks.every(w=>/VALID/.test(w.status));
@@ -7163,12 +7164,12 @@ function ipPayHtml(d,canEdit){
       ${canEdit&&val&&!d.transfer?`<button class="btn p sm" onclick="ipTransfer()">Transférer en paie</button>`:""}
       ${canEdit&&d.transfer?`<button class="btn ghost sm" onclick="ipUntransfer()">Annuler le transfert</button>`:""}</div>
     <div class="note-inline" style="margin-bottom:6px">Lun–ven : 8 h normales/jour, au-delà 120 % · Samedi : 8 premières h 120 %, au-delà 130 % · Poste de nuit (début 18h–06h) : 140 % · Dimanche : 150 % · le taux le plus élevé l'emporte. Absences non payées : AB, SD, P.</div>
-    <table class="compact"><thead><tr><th>N°</th><th>Nom</th><th>Total h</th><th>Normales</th><th>120 % (1083)</th><th>130 % (1088)</th><th>140 % nuit (1092)</th><th>150 % dim. (1096)</th><th>Jours d'absence</th><th title="Heures normales + 8 h par jour de congé (C) ou de maladie (M), plafond 176 h">Heures payées</th><th title="Salaire de base payé au prorata des heures payées : 176 h = mois complet (30 jours)">Jours payés (h ÷ 176)</th></tr></thead>
+    <table class="compact"><thead><tr><th>N°</th><th>Nom</th><th>Total h</th><th>Normales</th><th>120 % (1083)</th><th>130 % (1088)</th><th>140 % nuit (1092)</th><th>150 % dim. (1096)</th><th title="AB, SD, P et M (maladie non justifiée) : ni payés ni comptés">Jours non payés</th><th title="Heures normales + 8 h par jour de congé (C) ou de maladie justifiée (MJ) du lundi au vendredi, plafond 176 h">Heures payées</th><th title="Salaire de base payé au prorata des heures payées : 176 h = mois complet (30 jours)">Jours payés (h ÷ 176)</th></tr></thead>
     <tbody>${d.rows.map(r=>`<tr><td>${String(r.n).padStart(2,"0")}</td><td>${esc(r.name)}</td><td>${ipH(r.split.hours)}</td><td>${ipN(r.split.normal)}</td><td>${ipN(r.split.h120)}</td><td>${ipN(r.split.h130)}</td><td>${ipN(r.split.h140)}</td><td>${ipN(r.split.h150)}</td><td>${ipN(r.split.absenceDays)}</td><td>${ipN(r.pay.paidHours)}</td><td>${ipN(Math.round(r.pay.paidDays*100)/100)}</td></tr>`).join("")}
     <tr style="font-weight:700"><td colspan="2">TOTAL</td><td>${ipH(s("hours"))}</td><td>${ipN(s("normal"))}</td><td>${ipN(s("h120"))}</td><td>${ipN(s("h130"))}</td><td>${ipN(s("h140"))}</td><td>${ipN(s("h150"))}</td><td>${ipN(s("absenceDays"))}</td><td></td><td></td></tr></tbody></table>
     ${d.transfer?`<div class="note" style="margin-top:8px">Transféré : ${d.transfer.elementIds.length} élément(s) de paie créés${d.transfer.replaced&&d.transfer.replaced.length?`, ${d.transfer.replaced.length} saisie(s) manuelle(s) remplacée(s)`:""}. Les bulletins déjà calculés de la période ont été recalculés.</div>`:""}</div>`;
 }
-const IP_CODES=["R","AB","C","M","P","SD"];
+const IP_CODES=["R","AB","C","MJ","M","P","SD"];
 async function ipSave(empId,date){
   const a=document.getElementById(`ip-in-${empId}-${date}`), b=document.getElementById(`ip-out-${empId}-${date}`);
   const vin=(a&&a.value||"").trim().toUpperCase(), vout=(b&&b.value||"").trim().toUpperCase();

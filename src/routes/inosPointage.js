@@ -23,7 +23,8 @@ if (!db.inosLetterheads) db.inosLetterheads = [];   // papier à en-tête de la 
 const REGIME_ID = "preg_cvej7c9";   // régime INOS en production
 /* INOS paie à l'heure : le salaire de base (1000) est payé au prorata des heures payées, 176 h = mois complet
  * (comme l'état de paie INOS) : jours payés = min(30, heures payées × 30 ÷ 176).
- * Heures payées = heures normales + 8 h par jour C ou M (plafond 176 h). AB, SD, P : heures non payées. */
+ * Heures payées = heures normales + 8 h par jour C (congé) ou MJ (maladie justifiée) du lundi au vendredi, plafond 176 h.
+ * Ces 8 h ne comptent pas dans les heures pointées (semaines, récap du mois). AB, SD, P, M (non justifié) : ni payés ni comptés. */
 const FULL_MONTH_HOURS = 176;
 const paidDays = (hours) => Math.round(Math.min(30, Math.max(0, Number(hours) || 0) * 30 / FULL_MONTH_HOURS) * 1e6) / 1e6;
 /** Régime INOS du tenant connecté, ou null.
@@ -97,9 +98,9 @@ function compute(req, s) {
     const all = []; pw.weeks.forEach(w => w.days.forEach(d => { if (d) all.push({ date: d, cell: ec[d] || null }); }));
     const split = H.splitDays(all);
     const missing = all.filter(x => H.dayHours(x.cell).empty).length;
-    // Salaire de base à l'heure : heures normales + 8 h par jour de congé (C) ou de maladie (M), plafond 176 h.
-    const paidLeaveDays = all.filter(x => x.cell && ["C", "M"].includes(String(x.cell.code || "").toUpperCase())).length;
-    const paidHours = Math.min(FULL_MONTH_HOURS, Math.round((split.normal + 8 * paidLeaveDays) * 100) / 100);
+    // Salaire de base à l'heure : heures normales + 8 h par jour C ou MJ du lundi au vendredi, plafond 176 h.
+    const paidLeaveDays = split.paidLeaveDays;
+    const paidHours = Math.min(FULL_MONTH_HOURS, Math.round((split.normal + H.PAID_LEAVE_HOURS * paidLeaveDays) * 100) / 100);
     const pay = { paidLeaveDays, paidHours, paidDays: paidDays(paidHours) };
     return { n: i + 1, employeeId: e.id, matricule: e.matricule || "", name: empName(e), position: String(e.position || "").toUpperCase(), weeks, split, missing, pay };
   });
@@ -317,7 +318,7 @@ router.delete("/:period/transfer", WRITE, (req, res) => {
 /* ---- Documents (PDF / Word / Excel) ---- */
 const dLong = (iso) => { const d = new Date(iso + "T00:00:00Z"); return `${String(d.getUTCDate()).padStart(2, "0")} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
 const dShort = (iso) => { const d = new Date(iso + "T00:00:00Z"); return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${d.getUTCFullYear()}`; };
-const LEGEND = "R = Repos      AB = Absent      C = Congé      M = Malade      P = Permission      SD = Sanction Disciplinaire";
+const LEGEND = "R = Repos      AB = Absent      C = Congé      MJ = Malade justifié      M = Malade non justifié      P = Permission      SD = Sanction Disciplinaire";
 const fH = (h) => H.fmtH(h);
 /** Société cliente des documents : le portefeuille des salariés INOS (« INOS SARL »), jamais le tenant gestionnaire. */
 function companyOf(req) {
@@ -365,7 +366,7 @@ function paySpec(req, s) {
   const { rows } = compute(req, s); const co = companyOf(req);
   const [y, m] = s.period.split("-").map(Number);
   const head = [
-    [{ t: "N°", rs: 2 }, { t: "NOM PERSONNEL PERMANENT", rs: 2 }, { t: "FONCTION", rs: 2 }, { t: "TOTAL HEURES", rs: 2 }, { t: "HEURES NORMALES", rs: 2 }, { t: "HEURES SUPPLÉMENTAIRES", cs: 4 }, { t: "JOURS D'ABSENCE (AB/SD/P)", rs: 2 }, { t: "HEURES PAYÉES (normales + C/M × 8 h)", rs: 2 }, { t: "JOURS PAYÉS (h payées × 30 ÷ 176)", rs: 2 }],
+    [{ t: "N°", rs: 2 }, { t: "NOM PERSONNEL PERMANENT", rs: 2 }, { t: "FONCTION", rs: 2 }, { t: "TOTAL HEURES", rs: 2 }, { t: "HEURES NORMALES", rs: 2 }, { t: "HEURES SUPPLÉMENTAIRES", cs: 4 }, { t: "JOURS NON PAYÉS (AB/SD/P/M)", rs: 2 }, { t: "HEURES PAYÉES (normales + C/MJ lun.–ven. × 8 h)", rs: 2 }, { t: "JOURS PAYÉS (h payées × 30 ÷ 176)", rs: 2 }],
     [{ t: "120 % (1083)" }, { t: "130 % (1088)" }, { t: "140 % NUIT (1092)" }, { t: "150 % DIM. (1096)" }],
   ];
   const n = (x) => x ? String(x).replace(".", ",") : "";
@@ -375,7 +376,7 @@ function paySpec(req, s) {
     total: [[{ t: "TOTAL", cs: 3 }, fH(sum("hours")), fH(sum("normal")), n(sum("h120")), n(sum("h130")), n(sum("h140")), n(sum("h150")), n(sum("absenceDays")), "", ""]],
     colW: [3, 16, 9, 7, 7, 7, 7, 8, 8, 7, 8, 8],
     legend: ["Lundi–vendredi : 8 h normales par jour, au-delà 120 %. Samedi : 8 premières heures 120 %, au-delà 130 %. Poste de nuit (début entre 18h et 06h) : 140 %. Dimanche : 150 %.",
-      "Pause d'1 h déduite si le poste couvre 12h–13h. Absences non payées : AB, SD, P. Salaire de base payé au prorata des heures payées (normales + 8 h par jour C ou M) : 176 h = mois complet (30 jours)."],
+      "Pause d'1 h déduite si le poste couvre 12h–13h. Non payés : AB, SD, P, M (maladie non justifiée). Salaire de base payé au prorata des heures payées (normales + 8 h par jour C ou MJ du lundi au vendredi) : 176 h = mois complet (30 jours)."],
     signatures: ["D.C.C", "H.O.D", "H.R"], sheet: "Recap paie" };
 }
 router.get("/:period/export", READ, async (req, res) => {
