@@ -83,18 +83,45 @@ function safeUploadPath(rel) {
 }
 function writeFiles(files) { for (const f of (files || [])) { try { const dest = safeUploadPath(f && f.path); if (!dest) continue; fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.writeFileSync(dest, Buffer.from(f.b64, "base64")); } catch (e) {} } }
 
-/** Apply a parsed archive in place. Tenant scope replaces only that tenant; else full replace. */
-function applyArchive(db, payload, save) {
-  const meta = payload.meta || {}; const tid = meta.tenantId;
+/* Une sauvegarde d'entreprise vient d'un fichier que son administrateur peut modifier : elle ne
+   doit jamais toucher la plateforme ni une autre entreprise. Ces collections ne sont jamais réécrites
+   par une restauration d'entreprise (plateforme, sauvegardes, destinations et synchronisation). */
+const TENANT_DENY = new Set(["tenants", "storageBackends", "backups", "backupSchedules", "fileSyncState", "syncSettings", "settings"]);
+const FILE_FIELDS = new Set(["storedAs", "generatedFile"]);
+/** Un nom de fichier stocké d'une ligne restaurée doit être un nom simple (ni dossier ni « .. »). */
+function fileFieldsOk(v, depth) {
+  if (v == null || typeof v !== "object" || depth > 6) return true;
+  for (const k of Object.keys(v)) {
+    const x = v[k];
+    if (FILE_FIELDS.has(k) && x != null && x !== "" && !require("./safePath").plainName(String(x))) return false;
+    if (x && typeof x === "object" && !fileFieldsOk(x, depth + 1)) return false;
+  }
+  return true;
+}
+/** Ligne acceptée dans la restauration de l'entreprise tid : la sienne, sans rôle plateforme, sans chemin de fichier. */
+function tenantRowOk(k, row, tid) {
+  if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+  if (tid_(row) !== tid) return false;
+  if (k === "users" && (row.role === "SADM" || (Array.isArray(row.extraRoles) && row.extraRoles.includes("SADM")))) return false;
+  return fileFieldsOk(row, 0);
+}
+
+/** Apply a parsed archive in place. Tenant scope replaces only that tenant; else full replace.
+ *  scopeTid : entreprise à restaurer (null = toute la plateforme, réservé au super-administrateur). */
+function applyArchive(db, payload, save, scopeTid) {
+  const tid = scopeTid === undefined ? ((payload.meta || {}).tenantId || null) : scopeTid;
   if (tid) {
     // remove this tenant's current files from disk first (replace-entirely)
     for (const rel of tenantFileRels(db, tid)) { const p = safeUploadPath(rel); if (!p) continue; try { fs.unlinkSync(p); } catch (e) {} }
     for (const k of Object.keys(payload.db || {})) {
+      if (TENANT_DENY.has(k) || !Array.isArray(payload.db[k])) continue;      // jamais l'état de la plateforme
+      if (db[k] !== undefined && !Array.isArray(db[k])) continue;
       if (!Array.isArray(db[k])) db[k] = [];
       for (let i = db[k].length - 1; i >= 0; i--) if (tid_(db[k][i]) === tid) db[k].splice(i, 1);
-      for (const it of payload.db[k]) db[k].push(it);
+      for (const it of payload.db[k]) if (tenantRowOk(k, it, tid)) db[k].push(it);
     }
-    writeFiles(payload.files);
+    // Fichiers de l'entreprise : noms simples à la racine des téléversements, comme à la sauvegarde.
+    writeFiles((payload.files || []).filter(f => f && require("./safePath").plainName(f.path)));
   } else {
     for (const k of Object.keys(payload.db || {})) {
       if (Array.isArray(db[k]) && Array.isArray(payload.db[k])) { db[k].length = 0; for (const it of payload.db[k]) db[k].push(it); }
@@ -105,12 +132,19 @@ function applyArchive(db, payload, save) {
   if (typeof save === "function") save();
 }
 
-/** Restore from a buffer: take a safety snapshot of the SAME scope first, then apply. */
-function restoreArchive(db, buf, save) {
+/** Restore from a buffer: take a safety snapshot of the SAME scope first, then apply.
+ *  scopeTid (obligatoire) : l'entreprise du demandeur, ou null pour la plateforme (super-administrateur).
+ *  Une archive d'entreprise doit porter exactement cette entreprise ; sinon rien n'est restauré. */
+function restoreArchive(db, buf, save, scopeTid) {
+  if (scopeTid === undefined) throw new Error("Portée de restauration manquante");
   const payload = parseArchive(buf);
-  const tid = payload.meta && payload.meta.tenantId;
-  const safety = createArchive(db, { encrypt: false, tenantId: tid || null });
-  applyArchive(db, payload, save);
+  const meta = payload.meta || {};
+  if (scopeTid) {
+    if (meta.scope === "platform" || meta.tenantId !== scopeTid) throw new Error("Ce fichier ne correspond pas à votre entreprise.");
+  }
+  const tid = scopeTid || null;
+  const safety = createArchive(db, { encrypt: false, tenantId: tid });
+  applyArchive(db, payload, save, tid);
   return { safety: safety.buffer, restoredMeta: payload.meta };
 }
 

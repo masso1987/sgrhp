@@ -219,7 +219,8 @@ router.get("/emp-requests", allow("GPF", "ADM", "CD", "RJ"), (req, res) => {
 router.get("/emp-requests/:id/attachment", allow("GPF", "ADM", "CD", "RJ"), (req, res) => {
   const r = (db.empRequests || []).find(x => (x.tenantId || "t1") === (req.user.tenantId || "t1") && x.id === req.params.id);
   if (!r || !r.attachment) return res.status(404).json({ error: "Pièce introuvable" });
-  res.download(path.join(REQ_DIR, r.attachment.storedAs), r.attachment.fileName);
+  const _p = require("../safePath").inside(REQ_DIR, r.attachment.storedAs); if (!_p) return res.status(404).json({ error: "Fichier introuvable" });
+  res.download(_p, r.attachment.fileName);
 });
 router.post("/emp-requests/:id/handle", allow("GPF", "ADM", "CD"), (req, res) => {
   const r = (db.empRequests || []).find(x => (x.tenantId || "t1") === (req.user.tenantId || "t1") && x.id === req.params.id);

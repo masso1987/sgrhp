@@ -1522,13 +1522,15 @@ router.post("/documents/upload", allow(...RW), smqUpload.single("file"), (req, r
 router.get("/revisions/:id/file", allow(...RO), (req, res) => {
   const r = mine(db.smqDocRevisions, req).find(x => x.id === req.params.id);
   if (!r || !r.file || !r.file.storedAs) return res.status(404).json({ error: "Aucun fichier" });
-  res.download(_path.join(SMQ_DIR, r.file.storedAs), r.file.name || "document");
+  const _p = require("../safePath").inside(SMQ_DIR, r.file.storedAs); if (!_p) return res.status(404).json({ error: "Fichier introuvable" });
+  res.download(_p, r.file.name || "document");
 });
 router.get("/documents/:id/file", allow(...RO), (req, res) => {
   const d = mine(db.smqDocuments, req).find(x => x.id === req.params.id);
   const r = d && mine(db.smqDocRevisions, req).find(x => x.id === d.currentRevisionId);
   if (!r || !r.file || !r.file.storedAs) return res.status(404).json({ error: "Aucun fichier" });
-  res.download(_path.join(SMQ_DIR, r.file.storedAs), r.file.name || "document");
+  const _p = require("../safePath").inside(SMQ_DIR, r.file.storedAs); if (!_p) return res.status(404).json({ error: "Fichier introuvable" });
+  res.download(_p, r.file.name || "document");
 });
 /* ---- Contexte de gouvernance pour l'utilisateur courant ---- */
 router.get("/users", allow(...RO), (req, res) => {

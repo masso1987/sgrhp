@@ -16,7 +16,10 @@ function needDep(name) {
 /* ---------------- Local disk ---------------- */
 function localAdapter(cfg) {
   const base = path.resolve(cfg.basePath || path.join(__dirname, "..", "data", "storage"));
-  const full = (key) => path.join(base, key.replace(/^\/+/, ""));
+  // Une clé vient d'un enregistrement de sauvegarde (qu'une restauration a pu écrire) : elle ne doit
+  // jamais sortir du dossier de stockage (« ../../proc/self/environ », « ../.masterkey »).
+  const full = (key) => { const p = path.resolve(base, String(key || "").replace(/^\/+/, ""));
+    if (p !== base && !p.startsWith(base + path.sep)) throw new Error("Clé de stockage invalide"); return p; };
   return {
     async put(key, buf) { const f = full(key); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, buf); return { key }; },
     async get(key) { return fs.readFileSync(full(key)); },

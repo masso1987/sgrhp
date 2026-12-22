@@ -414,7 +414,8 @@ router.get("/dependents/:id/document/:idx", allow("GPF", "ADM", "CD", "RJ"), (re
   const d = mine(db.dependents, req).find(x => x.id === req.params.id);
   const doc = d && (d.documents || [])[parseInt(req.params.idx, 10)];
   if (!doc) return res.status(404).json({ error: "Document introuvable" });
-  res.download(path.join(DEP_DIR, doc.storedAs), doc.fileName);
+  const _p = require("../safePath").inside(DEP_DIR, doc.storedAs); if (!_p) return res.status(404).json({ error: "Fichier introuvable" });
+  res.download(_p, doc.fileName);
 });
 
 module.exports = router;

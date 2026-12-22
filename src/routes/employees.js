@@ -238,7 +238,8 @@ router.get("/:id/files/:fileId/download", allow("GPF", "CD", "RJ", "ADM"), (req,
   const f = mine(db.files, req).find(x => x.id === req.params.fileId && x.employeeId === req.params.id);
   if (!f) return res.status(404).json({ error: "Not found" });
   audit(req.user, "DOWNLOADED", "DocFile", f.id, { fileName: f.fileName });
-  res.download(path.join(__dirname, "..", "..", "uploads", f.storedAs), f.fileName);
+  const _p = require("../safePath").inside(path.join(__dirname, "..", "..", "uploads"), f.storedAs); if (!_p) return res.status(404).json({ error: "Fichier introuvable" });
+  res.download(_p, f.fileName);
 });
 
 /** Required-document checklist inherited from the portfolio (§2.3.3). */

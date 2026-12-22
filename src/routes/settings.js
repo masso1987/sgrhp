@@ -174,6 +174,9 @@ router.put("/email", allow("ADM"), (req, res) => {
   const before = { provider: s.email.provider, enabled: s.email.enabled };
   const providers = ["smtp", "ses", "postmark", "mailgun", "sendmail"];
   if (b.provider && !providers.includes(b.provider)) return res.status(400).json({ error: "Fournisseur inconnu" });
+  // « sendmail » lance un programme du serveur partagé : réservé au super-administrateur.
+  if (b.provider === "sendmail" && req.user.role !== "SADM" && s.email.provider !== "sendmail")
+    return res.status(403).json({ error: "Le fournisseur sendmail est réservé à la plateforme. Choisissez SMTP, SES, Postmark ou Mailgun." });
   s.email.enabled = b.enabled ?? s.email.enabled;
   s.email.provider = b.provider ?? s.email.provider;
   if (b.from !== undefined) s.email.from = b.from;
@@ -188,7 +191,7 @@ router.put("/email", allow("ADM"), (req, res) => {
   if (b.mailgun) Object.assign(s.email.mailgun, { region: b.mailgun.region ?? s.email.mailgun.region,
     domain: b.mailgun.domain ?? s.email.mailgun.domain, smtpLogin: b.mailgun.smtpLogin ?? s.email.mailgun.smtpLogin,
     smtpPassword: mergeSecret(b.mailgun.smtpPassword, s.email.mailgun.smtpPassword) });
-  if (b.sendmail) s.email.sendmail.path = b.sendmail.path ?? s.email.sendmail.path;
+  // Le chemin du programme sendmail n'est plus réglable (fixé dans mailer.js).
   // basic provider-specific validation when enabling
   if (s.email.enabled) {
     if (s.email.provider === "smtp" && !s.email.smtp.host) return res.status(400).json({ error: "Serveur SMTP requis" });

@@ -14,7 +14,8 @@ src/workflowConfig.test.js \
 src/attendanceTime.test.js \
 src/payroll/inosHours.test.js \
 src/payroll/inosImport.test.js \
-src/payroll/cmHolidays.test.js"
+src/payroll/cmHolidays.test.js \
+src/security.test.js"
 
 fails=0
 for u in $UNITS; do

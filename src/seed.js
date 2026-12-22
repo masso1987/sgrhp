@@ -244,10 +244,26 @@ function seedReferentials() {
 function ensureAccounts() {
   const { hash } = require("./auth");
   // Platform super-administrator (added after initial deployments)
+  // Mot de passe initial : fourni par l'exploitant (SADM_INITIAL_PASSWORD), sinon tiré au hasard et
+  // affiché une seule fois dans le journal, à changer à la première connexion. Plus aucun mot de passe
+  // fixe dans le code.
+  const envPw = process.env.SADM_INITIAL_PASSWORD;
   if (!db.users.some(u => u.role === "SADM")) {
+    const pw = envPw || require("crypto").randomBytes(12).toString("base64url");
     db.users.push({ id: id("usr"), email: "superadmin@sgrhp.io", fullName: "Super Administrateur",
-      role: "SADM", tenantId: "platform", portfolioIds: [], password: hash("Superadmin2026"), active: true });
-    console.log("Ensured super-admin account: superadmin@sgrhp.io");
+      role: "SADM", tenantId: "platform", portfolioIds: [], password: hash(pw), active: true,
+      ...(envPw ? {} : { mustChangePassword: true }) });
+    console.log("Ensured super-admin account: superadmin@sgrhp.io — mot de passe initial : " + (envPw ? "(SADM_INITIAL_PASSWORD)" : pw) + (envPw ? "" : " (à changer à la première connexion)"));
+  }
+  // Un compte super-administrateur encore protégé par l'ancien mot de passe par défaut (publié dans
+  // le code) doit en changer à sa prochaine connexion.
+  if (!envPw) {
+    const { verifyPw } = require("./auth");
+    const LEGACY = ["Superadmin", "2026"].join("");
+    for (const u of db.users) if (u.role === "SADM" && !u.mustChangePassword && u.password && verifyPw(LEGACY, u.password)) {
+      u.mustChangePassword = true;
+      console.warn("Super-admin " + u.email + " : ancien mot de passe par défaut détecté, changement obligatoire à la prochaine connexion.");
+    }
   }
   // First tenant record if the platform has none
   if (!db.tenants || !db.tenants.length) {

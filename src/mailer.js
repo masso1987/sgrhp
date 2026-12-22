@@ -28,7 +28,9 @@ function build(c) {
   let t;
   switch (c.provider) {
     case "sendmail":
-      t = { sendmail: true, newline: "unix", path: (c.sendmail && c.sendmail.path) || "/usr/sbin/sendmail" }; break;
+      // Programme fixe : jamais un chemin pris dans les réglages (qu'un administrateur d'entreprise
+      // pourrait écrire) — sinon le serveur partagé lancerait l'exécutable de son choix.
+      t = { sendmail: true, newline: "unix", path: "/usr/sbin/sendmail" }; break;
     case "ses": { const s = c.ses || {};
       t = { host: `email-smtp.${s.region || "eu-west-1"}.amazonaws.com`, port: 587, secure: false,
         auth: { user: s.smtpUser, pass: s.smtpPass } }; break; }

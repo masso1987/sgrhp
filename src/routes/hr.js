@@ -124,7 +124,8 @@ router.get("/:id/decisions/:decId/file", allow("GPF", "CD", "RJ", "ADM"), (req, 
   const d = mine(db.decisions, req).find(x => x.id === req.params.decId && x.employeeId === req.params.id);
   if (!d || !d.storedAs) return res.status(404).json({ error: "No attachment" });
   audit(req.user, "DOWNLOADED", "Decision", d.id, {});
-  res.download(path.join(DEC_DIR, d.storedAs), d.fileName);
+  const _p = require("../safePath").inside(DEC_DIR, d.storedAs); if (!_p) return res.status(404).json({ error: "Fichier introuvable" });
+  res.download(_p, d.fileName);
 });
 
 router.get("/:id/decisions", allow("GPF", "CD", "RJ", "ADM"), (req, res) => {
@@ -336,7 +337,8 @@ router.post("/:id/contract-letter", allow("GPF", "ADM", "CD", "RJ"), (req, res) 
 router.get("/avi/:id/letter", allow("GPF", "ADM", "CD", "RJ", "UI"), (req, res) => {
   const doc = mine(db.documents, req).find(d => d.id === req.params.id && d.type === "AVI");
   if (!doc || !doc.attachment) return res.status(404).json({ error: "Pièce jointe introuvable" });
-  res.download(path.join(AVI_DIR, doc.attachment.storedAs), doc.attachment.fileName);
+  const _p = require("../safePath").inside(AVI_DIR, doc.attachment.storedAs); if (!_p) return res.status(404).json({ error: "Fichier introuvable" });
+  res.download(_p, doc.attachment.fileName);
 });
 
 /* Attestation de congé / permission (PDF) générée à partir de la demande (dates + type). */

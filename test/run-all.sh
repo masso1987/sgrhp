@@ -12,7 +12,7 @@ total_pass=0; total_fail=0
 start() {
   rm -rf data uploads/generated uploads/fiches uploads/decisions
   rm -f templates/*studio* templates/*plain* templates/[0-9]* 2>/dev/null
-  RATE_LIMIT_PER_MIN=0 LOGIN_LIMIT=0 node src/server.js > /tmp/sgrhp-test.log 2>&1 &
+  SADM_INITIAL_PASSWORD=Superadmin2026 RATE_LIMIT_PER_MIN=0 LOGIN_LIMIT=0 node src/server.js > /tmp/sgrhp-test.log 2>&1 &
   SRV=$!
   for i in $(seq 1 25); do curl -s http://localhost:4000/health >/dev/null 2>&1 && return; sleep 0.4; done
   echo "!! server failed to start" >&2

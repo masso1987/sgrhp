@@ -107,15 +107,21 @@ router.post("/with/:userId/read", (req, res) => {
   res.json({ ok: true, marked: n });
 });
 
+// Pièces jointes déposées par /upload, par auteur : un message ne peut joindre que le fichier
+// que son auteur vient de déposer (jamais un chemin choisi dans la requête).
+const _uploads = new Map();
+const _ATT_RE = /^att_[A-Za-z0-9]+(\.[A-Za-z0-9]{1,7})?$/;
 router.post("/upload", upload.single("file"), (req, res) => {
   if (!req.file) return res.status(400).json({ error: "Fichier manquant" });
+  _uploads.set(req.file.filename, req.user.id);
   res.json({ storedAs: req.file.filename, name: req.file.originalname, size: req.file.size });
 });
 router.get("/file/:msgId", (req, res) => {
   const me = req.user.id;
   const m = db.dmMessages.find(x => x.id === req.params.msgId && (x.fromId === me || x.toId === me));
   if (!m || !m.attachment) return res.status(404).json({ error: "Pièce jointe introuvable" });
-  res.download(path.join(MSG_DIR, m.attachment.storedAs), m.attachment.name || "piece-jointe");
+  const _p = require("../safePath").inside(MSG_DIR, m.attachment.storedAs); if (!_p) return res.status(404).json({ error: "Fichier introuvable" });
+  res.download(_p, m.attachment.name || "piece-jointe");
 });
 
 // Envoi d'un message direct.
@@ -125,6 +131,10 @@ router.post("/with/:userId", (req, res) => {
   const b = req.body || {};
   const text = (b.text || "").toString().slice(0, 5000);
   if (!text.trim() && !b.attachment && !b.link) return res.status(400).json({ error: "Message vide" });
+  if (b.attachment && b.attachment.storedAs !== undefined) {
+    const sa = String(b.attachment.storedAs || "");
+    if (!_ATT_RE.test(sa) || _uploads.get(sa) !== me) return res.status(400).json({ error: "Pièce jointe invalide : déposez le fichier avant de l'envoyer." });
+  }
   const mentions = [];
   if (text.includes("@")) for (const u of contacts(req)) {
     const first = (u.fullName || "").split(" ")[0];

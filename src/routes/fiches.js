@@ -101,7 +101,8 @@ router.get("/:id/download", allow("GPF", "CD", "RJ", "ADM"), (req, res) => {
   const f = mine(db.fichesPoste, req).find(x => x.id === req.params.id);
   if (!f) return res.status(404).json({ error: "Not found" });
   audit(req.user, "DOWNLOADED", "FichePoste", f.id, {});
-  res.download(path.join(DIR, f.storedAs), f.fileName);
+  const _p = require("../safePath").inside(DIR, f.storedAs); if (!_p) return res.status(404).json({ error: "Fichier introuvable" });
+  res.download(_p, f.fileName);
 });
 
 module.exports = router;

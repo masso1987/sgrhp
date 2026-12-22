@@ -6660,8 +6660,8 @@ function emailProviderFields() {
       <div><label>SMTP Login</label><input id="fUser" value="${(e.mailgun&&e.mailgun.smtpLogin)||''}" placeholder="postmaster@mg.domaine.com"></div>
       <div><label>SMTP Password</label><input id="fPass" type="password" value="${(e.mailgun&&e.mailgun.smtpPassword)||''}"></div>
       </div>`,
-    sendmail: `<label>Chemin sendmail</label><input id="fPath" value="${(e.sendmail&&e.sendmail.path)||'/usr/sbin/sendmail'}">
-      <p style="font-size:11px;color:var(--muted)">Binaire sendmail local (serveurs disposant d'un MTA).</p>`,
+    sendmail: `<label>Chemin sendmail</label><input id="fPath" value="/usr/sbin/sendmail" disabled>
+      <p style="font-size:11px;color:var(--muted)">Binaire sendmail local du serveur (chemin fixe). Réservé au super-administrateur.</p>`,
   };
   box.innerHTML = F[p] || "";
 }

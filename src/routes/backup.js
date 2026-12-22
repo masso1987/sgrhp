@@ -213,7 +213,10 @@ async function doRestore(req, res, rec) {
   const tid = rec.tenantId;
   try {
     const buf = await storage.adapterFor(backendById(tid, rec.backendId) || { type: "local", config: {} }).get(rec.key);
-    const r = backup.restoreArchive(db, buf, save);
+    // Le fichier lu dans la destination de l'entreprise peut avoir été remplacé : il doit porter
+    // cette entreprise (restoreArchive refuse sinon), et seul le super-administrateur restaure la plateforme.
+    if (isPlat(tid) && req.user.role !== "SADM") return res.status(403).json({ error: "Accès refusé" });
+    const r = backup.restoreArchive(db, buf, save, isPlat(tid) ? null : tid);
     const skey = `backups/${isPlat(tid) ? "platform" : tid}/pre-restore_${new Date().toISOString().replace(/[:.]/g, "-")}.sgbak`;
     await storage.adapterFor({ type: "local", config: {} }).put(skey, r.safety);
     db.backups.push({ id: id("bkp"), tenantId: tid, createdAt: new Date().toISOString(), type: "pre-restore", scope: isPlat(tid) ? "platform" : "tenant", backendId: "local-default", backendName: "Disque local (défaut)", encrypted: false, key: skey, size: r.safety.length, status: "ok", note: "Instantané de sécurité avant restauration" });
@@ -233,10 +236,16 @@ router.post("/restore-upload", ADMIN, upload.single("file"), async (req, res) =>
   try {
     const payloadMeta = (() => { try { return backup.parseArchive(req.file.buffer).meta; } catch (e) { return null; } })();
     if (!payloadMeta) return res.status(400).json({ error: "Fichier invalide ou clé de déchiffrement incorrecte." });
-    // ADM may only restore their own tenant's archive
-    if (req.user.role !== "SADM") { if (payloadMeta.scope === "platform" || (payloadMeta.tenantId && payloadMeta.tenantId !== (req.user.tenantId || "t1"))) return res.status(403).json({ error: "Ce fichier ne correspond pas à votre entreprise." }); }
-    const r = backup.restoreArchive(db, req.file.buffer, save);
-    const tid = payloadMeta.tenantId || PLATFORM;
+    // ADM : uniquement une archive de sa propre entreprise (une archive sans entreprise est refusée,
+    // elle remplacerait toute la plateforme). SADM : plateforme ou entreprise, selon l'archive.
+    let scope;
+    if (req.user.role === "SADM") scope = payloadMeta.scope === "platform" || !payloadMeta.tenantId ? null : payloadMeta.tenantId;
+    else {
+      scope = req.user.tenantId || "t1";
+      if (payloadMeta.scope === "platform" || payloadMeta.tenantId !== scope) return res.status(403).json({ error: "Ce fichier ne correspond pas à votre entreprise." });
+    }
+    const r = backup.restoreArchive(db, req.file.buffer, save, scope);
+    const tid = scope || PLATFORM;
     const skey = `backups/${isPlat(tid) ? "platform" : tid}/pre-restore_${new Date().toISOString().replace(/[:.]/g, "-")}.sgbak`;
     await storage.adapterFor({ type: "local", config: {} }).put(skey, r.safety);
     ensure(); db.backups.push({ id: id("bkp"), tenantId: tid, createdAt: new Date().toISOString(), type: "pre-restore", scope: payloadMeta.scope, backendId: "local-default", backendName: "Disque local (défaut)", encrypted: false, key: skey, size: r.safety.length, status: "ok", note: "Instantané de sécurité avant restauration (import)" });
