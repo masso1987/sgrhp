@@ -132,7 +132,7 @@ function dirSize(dir, budget = { files: 200000 }) {
 }
 function disks() {
   const cands = [["Système (/)", process.platform === "win32" ? path.parse(ROOT).root : "/"],
-    ["Application", ROOT], ["Fichiers (uploads)", path.join(ROOT, "uploads")], ["Données", path.join(ROOT, "data")]];
+    ["Application", ROOT], ["Fichiers (uploads)", require("../paths").UPLOADS_DIR], ["Données", require("../paths").DATA_DIR]];
   if (fs.existsSync("/backups")) cands.push(["Sauvegardes", "/backups"]);
   const seen = new Map(); const out = [];
   for (const [label, p] of cands) {
@@ -259,7 +259,7 @@ async function pgPing() {
 }
 async function dbHealth() {
   if (!store.USE_PG) {
-    const f = path.join(ROOT, "data", "db.json");
+    const f = path.join(require("../paths").DATA_DIR, "db.json");
     let st = null; try { st = fs.statSync(f); } catch (e) {}
     return { backend: "json", ok: !store.lastError, file: f, size: st ? st.size : 0, modifiedAt: st ? st.mtime : null,
       lastError: store.lastError || null, collections: collectionsInMemory() };
@@ -451,7 +451,7 @@ router.get("/app", (req, res) => {
 router.get("/disk", (req, res) => {
   const out = { volumes: disks(), dirs: [] };
   if (req.query.sizes === "1") {
-    for (const [label, p] of [["uploads", path.join(ROOT, "uploads")], ["data", path.join(ROOT, "data")], ["templates", path.join(ROOT, "templates")], ["backups", "/backups"]])
+    for (const [label, p] of [["uploads", require("../paths").UPLOADS_DIR], ["data", require("../paths").DATA_DIR], ["templates", path.join(ROOT, "templates")], ["backups", "/backups"]])
       if (fs.existsSync(p)) out.dirs.push(Object.assign({ label, path: p }, dirSize(p)));
   }
   res.json(out);

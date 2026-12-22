@@ -8,7 +8,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
-const KEYFILE = path.join(__dirname, "..", "data", ".masterkey");
+const KEYFILE = path.join(require("./paths").DATA_DIR, ".masterkey");
 let _key = null;
 
 function masterKey() {

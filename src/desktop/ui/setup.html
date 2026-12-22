@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Première configuration — MBOKA Mon RH</title>
+<link rel="stylesheet" href="/desktop/desktop.css"><script src="/desktop/common.js"></script></head>
+<body><div class="wrap">
+  <div class="logo"><img src="/brand/icon-192.png" alt="" width="36" height="36" onerror="this.remove()"> MBOKA Mon RH</div>
+  <div class="card">
+    <h1>Première configuration</h1>
+    <p class="sub">Renseignez la société et créez le compte de l'administrateur. Le nom et le NIU viennent de la licence.</p>
+    <h2>Société</h2>
+    <div class="row"><div><label>Raison sociale</label><input id="name" disabled></div><div><label>NIU</label><input id="niu" disabled></div></div>
+    <div class="row"><div><label for="legalForm">Forme juridique *</label><select id="legalForm">
+      <option>SARL</option><option>SA</option><option>SAS</option><option>SNC</option><option>SCS</option><option>GIE</option><option>EI</option><option>Établissement</option><option>Association</option><option>Coopérative</option></select></div>
+      <div><label for="rccm">RCCM</label><input id="rccm"></div></div>
+    <div class="row"><div><label for="cnpsEmployer">N° employeur CNPS</label><input id="cnpsEmployer"></div><div><label for="sector">Secteur d'activité</label><input id="sector"></div></div>
+    <div class="row"><div><label for="hqAddress">Adresse</label><input id="hqAddress"></div><div><label for="hqCity">Ville *</label><input id="hqCity"></div></div>
+    <div class="row"><div><label for="bp">Boîte postale</label><input id="bp"></div><div><label for="phone">Téléphone</label><input id="phone"></div></div>
+    <div class="row"><div><label for="email">E-mail de la société *</label><input id="email" type="email"></div><div><label for="legalRep">Représentant légal *</label><input id="legalRep"></div></div>
+    <label for="legalRepTitle">Fonction du représentant</label><input id="legalRepTitle" value="Directeur Général">
+    <h2>Administrateur</h2>
+    <div class="row"><div><label for="adminName">Nom complet *</label><input id="adminName"></div><div><label for="adminEmail">E-mail de connexion *</label><input id="adminEmail" type="email"></div></div>
+    <div class="row"><div><label for="adminPassword">Mot de passe *</label><input id="adminPassword" type="password" autocomplete="new-password"></div>
+      <div><label for="adminPassword2">Confirmer *</label><input id="adminPassword2" type="password" autocomplete="new-password"></div></div>
+    <p class="small">8 caractères minimum, avec une majuscule, une minuscule, un chiffre et un caractère spécial. Notez-le : il n'existe pas de compte de secours.</p>
+    <button id="go">Créer la société</button>
+    <div id="msg"></div>
+  </div>
+</div>
+<script>
+api("/state").then(s => {
+  if (s.setupDone) return location.href = "/";
+  if (!s.licence.lid) return location.href = "/desktop/licence.html";
+  $("name").value = s.licence.holder; $("niu").value = s.licence.niu;
+});
+const F = ["legalForm", "rccm", "cnpsEmployer", "sector", "hqAddress", "hqCity", "bp", "phone", "email", "legalRep", "legalRepTitle", "adminName", "adminEmail", "adminPassword", "adminPassword2"];
+$("go").onclick = (e) => busy(e.target, async () => {
+  const b = {}; F.forEach(k => b[k] = $(k).value.trim());
+  b.adminPassword = $("adminPassword").value; b.adminPassword2 = $("adminPassword2").value;
+  try { await api("/setup", { method: "POST", body: b }); $("msg").innerHTML = '<div class="ok">Société créée. Connectez-vous avec le compte administrateur.</div>';
+    try { localStorage.setItem("rememberEmail", b.adminEmail); } catch (x) {}
+    setTimeout(() => location.href = "/", 900); }
+  catch (x) { $("msg").innerHTML = `<div class="err">${esc(x.message)}</div>`; }
+});
+</script></body></html>

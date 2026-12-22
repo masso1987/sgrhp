@@ -174,7 +174,7 @@ function setEmpStatus(doc, status) {
 
 /* Écrit un fichier généré dans uploads/generated et renvoie son nom. */
 function writeGenerated(docId, ext, buffer) {
-  const dir = path.join(__dirname, "..", "uploads", "generated");
+  const dir = path.join(require("./paths").UPLOADS_DIR, "generated");
   fs.mkdirSync(dir, { recursive: true });
   const fname = `${docId}${ext}`;
   fs.writeFileSync(path.join(dir, fname), buffer);
@@ -260,7 +260,7 @@ function generateOfficial(doc) {
     }
   }
   if (doc.templateId) return engine.render(doc.templateId, doc.data, doc.id);
-  const dir = path.join(__dirname, "..", "uploads", "generated");
+  const dir = path.join(require("./paths").UPLOADS_DIR, "generated");
   fs.mkdirSync(dir, { recursive: true });
   const fname = `${doc.id}.html`;
   const emp = doc.type === "EMPLOYEE_FILE" ? db.employees.find(e => e.id === doc.refId) : null;

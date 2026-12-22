@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Licence — MBOKA Mon RH</title>
+<link rel="stylesheet" href="/desktop/desktop.css"><script src="/desktop/common.js"></script></head>
+<body><div class="wrap">
+  <div class="logo"><img src="/brand/icon-192.png" alt="" width="36" height="36" onerror="this.remove()"> MBOKA Mon RH</div>
+
+  <div class="card" id="status" style="display:none"></div>
+
+  <div class="card" id="activate" style="display:none">
+    <h1>Activer la licence</h1>
+    <p class="sub">Collez la clé de licence remise par Mboka Tech. L'ordinateur doit être connecté à Internet pour l'activation ; ensuite l'application fonctionne hors ligne et se contrôle automatiquement tous les 30 jours.</p>
+    <label for="key">Clé de licence</label>
+    <textarea id="key" placeholder="MBK1-..." spellcheck="false"></textarea>
+    <div class="small" style="margin-top:6px">Empreinte de cet ordinateur : <code id="fp">…</code></div>
+    <button id="go">Activer</button>
+    <div id="msg"></div>
+  </div>
+
+  <div class="card" id="rates" style="display:none"></div>
+  <div class="card" id="relay" style="display:none"></div>
+  <p class="small" id="foot"></p>
+</div>
+<script>
+let S = null;
+async function load() {
+  S = await api("/state");
+  const L = S.licence;
+  $("foot").textContent = "Version " + S.version + " — serveur de licence : " + S.server;
+  const needKey = ["none", "invalid", "inactive"].includes(L.state);
+  $("activate").style.display = needKey || !S.setupDone ? "" : "none";
+  if (L.pendingKey) $("msg").innerHTML = `<div class="err">${esc(L.message || "")}</div>`;
+  if (!needKey) {
+    const st = $("status"); st.style.display = "";
+    const t = L.terms || {};
+    st.innerHTML = `<h1>Licence ${stateTag(L.state)}</h1>
+      ${L.message ? `<p class="${L.readOnly ? "err" : "sub"}">${esc(L.message)}</p>` : ""}
+      <div class="kv" style="margin-top:12px">
+        <div>Numéro de licence</div><div><b>${esc(L.lid)}</b></div>
+        <div>Titulaire</div><div>${esc(L.holder)} (NIU ${esc(L.niu)})</div>
+        <div>Valable jusqu'au</div><div>${dt(L.expiresAt)}</div>
+        <div>Employés actifs</div><div>${S.usage.employees} / ${t.maxEmployees || "—"}</div>
+        <div>Utilisateurs</div><div>${S.usage.users} / ${t.maxUsers || "—"}</div>
+        <div>Modules</div><div>${esc((t.modules || []).join(", "))}</div>
+        <div>Dernier contrôle réussi</div><div>${dt(L.lastCheckinOk)}</div>
+        <div>Prochain contrôle</div><div>${dt(L.checkinDue)} (lecture seule après le ${dt(L.graceUntil)} sans contrôle)</div>
+        ${S.lastCheckin.error ? `<div>Dernière tentative</div><div class="err" style="margin:0">${esc(S.lastCheckin.error)}</div>` : ""}
+      </div>
+      ${S.setupDone ? `<button id="ck">Contrôler maintenant</button> <button class="sec" id="chg">Changer de clé</button> <button class="danger" id="rel">Libérer ce poste</button>
+      <button class="sec" onclick="location.href='/'">Retour à l'application</button>` : ""}
+      <div id="smsg"></div>`;
+    if (S.setupDone) {
+      $("ck").onclick = (e) => busy(e.target, async () => { try { await api("/checkin", { method: "POST" }); location.reload(); } catch (x) { $("smsg").innerHTML = `<div class="err">${esc(x.message)}</div>`; } });
+      $("chg").onclick = () => { $("activate").style.display = ""; $("key").focus(); };
+      $("rel").onclick = (e) => { if (!confirm("Libérer ce poste ? L'application passera en consultation seule sur cet ordinateur jusqu'à une nouvelle activation. Utilisez cette option avant de changer d'ordinateur.")) return;
+        busy(e.target, async () => { try { await api("/deactivate", { method: "POST" }); location.reload(); } catch (x) { $("smsg").innerHTML = `<div class="err">${esc(x.message)}</div>`; } }); };
+      loadAdmin();
+    } else if (!needKey) { location.href = "/desktop/setup.html"; }
+  }
+}
+async function loadAdmin() {
+  if (!token()) return;
+  try {
+    const r = await api("/rates");
+    if (r.bulletin) {
+      const b = r.bulletin, c = $("rates"); c.style.display = "";
+      const fmt = (v) => esc(typeof v === "object" ? JSON.stringify(v) : v);
+      c.innerHTML = `<h2>Taux publiés par Mboka Tech — ${esc(b.title)} ${r.applied ? '<span class="tag g">appliqués</span>' : '<span class="tag a">à examiner</span>'}</h2>
+        <p class="sub">${esc(b.notes || "")}${b.effectiveFrom ? " — en vigueur à partir du " + dt(b.effectiveFrom) : ""}</p>
+        <table><tr><th>Paramètre</th><th>Actuel</th><th>Proposé</th></tr>${r.rows.map(x => `<tr><td>${esc(x.key)}</td><td>${fmt(x.current)}</td><td><b>${fmt(x.proposed)}</b></td></tr>`).join("")}</table>
+        <p class="small">Les taux ne sont jamais changés automatiquement. Les régimes de paie qui redéfinissent ces paramètres gardent leurs propres valeurs.</p>
+        ${r.applied ? "" : `<button id="apr">Appliquer ces taux à la paie</button>`}<div id="rmsg"></div>`;
+      if (!r.applied) $("apr").onclick = (e) => { if (!confirm("Appliquer ces taux à la configuration de paie ? Les bulletins déjà calculés ne changent pas.")) return;
+        busy(e.target, async () => { try { await api("/rates/apply", { method: "POST", body: { version: b.version } }); location.reload(); } catch (x) { $("rmsg").innerHTML = `<div class="err">${esc(x.message)}</div>`; } }); };
+    }
+    const rl = await api("/relay");
+    if (rl.mobileUrl) { const c = $("relay"); c.style.display = "";
+      c.innerHTML = `<h2>Application mobile (relais) ${rl.online ? '<span class="tag g">connecté</span>' : '<span class="tag a">hors ligne</span>'}</h2>
+        <p class="sub">Les employés pointent depuis leur téléphone via Internet : dans l'application mobile, option « Serveur » de l'écran de connexion, saisissez :</p>
+        <code>${esc(rl.mobileUrl)}</code>${rl.lastError ? `<div class="err">${esc(rl.lastError)}</div>` : ""}
+        <p class="small">Fonctionne tant que cet ordinateur est allumé, l'application ouverte et connectée à Internet.</p>`; }
+  } catch (e) { /* non administrateur : rien à afficher */ }
+}
+$("go").onclick = (e) => busy(e.target, async () => {
+  $("msg").innerHTML = "";
+  try { await api("/activate", { method: "POST", body: { key: $("key").value } }); $("msg").innerHTML = '<div class="ok">Licence activée.</div>'; setTimeout(() => location.href = "/", 600); }
+  catch (x) { $("msg").innerHTML = `<div class="err">${esc(x.message)}</div>`; }
+});
+fetch("/api/desktop/state").then(r => r.json()).then(s => { $("fp").textContent = s.licence && s.licence.fingerprint || "—"; }).catch(() => {});
+load().catch(e => { $("activate").style.display = ""; $("msg").innerHTML = `<div class="err">${esc(e.message)}</div>`; });
+</script></body></html>

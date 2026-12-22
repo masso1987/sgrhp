@@ -86,7 +86,7 @@ router.get("/:id/download", allow("GPF", "CD", "RJ", "UI", "ADM"), (req, res) =>
   audit(req.user, req.query.print === "1" ? "PRINTED" : "DOWNLOADED", "Document", d.id, {
     title: d.title, employeeId: d.refId,
     employeeName: emp ? `${String(emp.lastName||"").toUpperCase()} ${emp.firstName||""}` : null });
-  const _file = require("../safePath").inside(path.join(__dirname, "..", "..", "uploads", "generated"), d.generatedFile);
+  const _file = require("../safePath").inside(path.join(require("../paths").UPLOADS_DIR, "generated"), d.generatedFile);
   if (!_file) return res.status(404).json({ error: "Fichier introuvable" });
   const _name = d.title.replace(/[^\w \-]/g, "") + (d.generatedFile.endsWith(".docx") ? ".docx" : ".html");
   // Modèles rédigés pour la société fondatrice : nom, BP, capital, représentant et références

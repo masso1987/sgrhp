@@ -31,7 +31,7 @@ function ensure() {
 }
 
 /* dependent document uploads */
-const DEP_DIR = path.join(__dirname, "..", "..", "uploads", "dependents");
+const DEP_DIR = path.join(require("../paths").UPLOADS_DIR, "dependents");
 fs.mkdirSync(DEP_DIR, { recursive: true });
 const depUpload = multer({
   storage: multer.diskStorage({
