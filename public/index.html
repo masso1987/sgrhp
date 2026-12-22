@@ -1463,6 +1463,7 @@ const NAV = [
   { k: "plathome", label: "Console plateforme", roles: ["SADM"], grp: "plateforme" },
   { k: "tenants", label: "Tenants (plateforme)", roles: ["SADM"], grp: "plateforme" },
   { k: "subs", label: "Abonnements & licences", roles: ["SADM"], grp: "plateforme" },
+  { k: "winlic", label: "Licences Windows", roles: ["SADM"], grp: "plateforme" },
   { k: "pricing", label: "Tarifs & paiements", roles: ["SADM"], grp: "plateforme" },
   { k: "legal", label: "Mentions légales", roles: ["SADM"], grp: "plateforme" },
   { k: "superadmins", label: "Admins plateforme", roles: ["SADM"], grp: "plateforme" },
@@ -2016,7 +2017,7 @@ function go(k, arg) {
   if (_it && (_it.grp || "admin") !== window.CURRENT_GROUP) window.CURRENT_GROUP = _it.grp || "admin";
   renderSubnav();
   document.querySelectorAll(".nav").forEach(e =>e.classList.toggle("active", e.id === "nav-" + k));
-const _VIEWS = { employees, portfolios, users, audit: auditView, queue: queueView, generated: generatedView, avi: aviView, templates: templatesView, settings: settingsView, dash: dashView, fiches: fichesView, career: careerView, ficheprix: fichePrixView, salaryanalysis: salaryAnalysisView, conventions: conventionsView, expiring: expiringView, reports: reportsView, params: paramsView, account: accountView, dataio: dataioView, tenants: tenantsView, subs: subsView, pricing: pricingView, legal: legalView, superadmins: superadminsView, logins: loginsView, adminhome: adminHomeView, plathome: platformHomeView, mailtpl: mailtplView, workflows: workflowsView, payhome: payHome, payroll: payrollView, bordereaux: payBordereauxView, bordereau: payBordereauView, bordfields: bordFieldsView, acomptes: payAcomptesView, payconfig: payconfigView, payfiche: payFicheView, payetats: payEtatsView, ga: gaView, gaedit: gaEditView, garun: gaRunView, billhome: billHome, billing: billingView, billingcfg: billingCfgView, invoices: invoicesView, acct: acctHome, acctsaisie: acctSaisieView, acctbalance: acctBalanceView, acctplan: acctPlanView, acctjournals: acctJournalsView, acctrubmap: acctRubMapView, acctetats: acctEtatsView, acctlegal: acctLegalView, acctcloture: acctClotureView, acctanalytic: acctAnalyticView, accttiers: acctTiersView, acctsearch: acctSearchView, acctbank: acctBankView, accttierstates: acctTiersStatesView, acctimport: acctImportView, stockhome: stockHome, stockproducts: stockProductsView, stockcats: stockCatsView, stockunits: stockUnitsView, stocksuppliers: stockSuppliersView, stockclients: stockClientsView, stockbrands: stockBrandsView, stockwarranties: stockWarrantiesView, stockvariations: stockVariationsView, stockpricegroups: stockPriceGroupsView, stockimport: stockImportView, stockopening: stockOpeningView, stocklabels: stockLabelsView, stockpo: stockPOView, stockpurchases: stockPurchasesView, stockreturns: stockReturnsView, stockso: stockSOView, stocksales: stockSalesView, stockpos: stockPOSView, stockquotes: stockQuotesView, stocksalesreturns: stockSalesReturnsView, stocklocations: stockLocationsView, stocktransfers: stockTransfersView, stockexpenses: stockExpensesView, stockexpensecats: stockExpenseCatsView, stockaccounts: stockAccountsView, stocknotif: stockNotifView, stockreports: stockReportsView, stockin: stockInView, stockout: stockOutView, stockadjust: stockAdjustView, stockmoves: stockMovesView, stockepi: stockEpiView, btphome: btpHomeView, btpmaterials: btpMaterialsView, btpcategories: btpCategoriesView, btpwarehouses: btpWarehousesView, btpprojects: btpProjectsView, btpproject: btpProjectView, btpmoves: btpMovesView, btprequests: btpRequestsView, btpdeliveries: btpDeliveriesView, btpconsumption: btpConsumptionView, btpreports: btpReportsView, btpbrands: btpBrandsView, btpimport: btpImportView, btpclients: btpClientsView, btpsuppliers: btpSuppliersView, btppo: btpPOView, btppurchases: btpPurchasesView, btpreturns: btpReturnsView, btpepi: btpEpiView, btpexpenses: btpExpensesView, btpaccounts: btpAccountsView, btpnotif: btpNotifView, smqworkspace: smqWorkspaceView, smqhome: smqHome, smqconform: smqConformiteView, smqprocesses: smqProcessesView, smqaxes: smqAxesView, smqstakeholders: smqStakeholdersView, smqscope: smqScopeView, smqveille: smqVeilleView, smqgov: smqGovView, smqdocs: smqDocsView, smqregister: smqRegisterView, smqdoctypes: smqDocTypesView, smqindicators: smqIndicatorsView, smqtdb: smqTdbListView, smqimprovements: smqImprovementsView, smqevents: smqEventsView, smqaudits: smqAuditsView, smqactions: smqActionsView, smqrisks: smqRisksView, smqsatisfaction: smqSatisfactionView, smqclaims: smqClaimsView, smqevals: smqEvalsView, smqcompetences: smqCompetencesView, smqsuppliers: smqSupplierEvalsView, smqequipment: smqEquipmentView, smqreviews: smqReviewsView, smqconformity: smqConformityView, discussion: discussionView, backuphome: backuphomeView, platusers: platusersView, platmaint: platMaintView, sysops: sysopsView, presence: presenceView, sites: sitesView, pointage: pointageReviewView, inospointage: inosPointageView, assurance: assuranceView, assreseau: assReseauView, assconso: assConsoView, ayantsdroit: ayantsDroitView, emprequests: empRequestsView, astuces: astucesView, none };
+const _VIEWS = { employees, portfolios, users, audit: auditView, queue: queueView, generated: generatedView, avi: aviView, templates: templatesView, settings: settingsView, dash: dashView, fiches: fichesView, career: careerView, ficheprix: fichePrixView, salaryanalysis: salaryAnalysisView, conventions: conventionsView, expiring: expiringView, reports: reportsView, params: paramsView, account: accountView, dataio: dataioView, tenants: tenantsView, subs: subsView, winlic: winLicView, pricing: pricingView, legal: legalView, superadmins: superadminsView, logins: loginsView, adminhome: adminHomeView, plathome: platformHomeView, mailtpl: mailtplView, workflows: workflowsView, payhome: payHome, payroll: payrollView, bordereaux: payBordereauxView, bordereau: payBordereauView, bordfields: bordFieldsView, acomptes: payAcomptesView, payconfig: payconfigView, payfiche: payFicheView, payetats: payEtatsView, ga: gaView, gaedit: gaEditView, garun: gaRunView, billhome: billHome, billing: billingView, billingcfg: billingCfgView, invoices: invoicesView, acct: acctHome, acctsaisie: acctSaisieView, acctbalance: acctBalanceView, acctplan: acctPlanView, acctjournals: acctJournalsView, acctrubmap: acctRubMapView, acctetats: acctEtatsView, acctlegal: acctLegalView, acctcloture: acctClotureView, acctanalytic: acctAnalyticView, accttiers: acctTiersView, acctsearch: acctSearchView, acctbank: acctBankView, accttierstates: acctTiersStatesView, acctimport: acctImportView, stockhome: stockHome, stockproducts: stockProductsView, stockcats: stockCatsView, stockunits: stockUnitsView, stocksuppliers: stockSuppliersView, stockclients: stockClientsView, stockbrands: stockBrandsView, stockwarranties: stockWarrantiesView, stockvariations: stockVariationsView, stockpricegroups: stockPriceGroupsView, stockimport: stockImportView, stockopening: stockOpeningView, stocklabels: stockLabelsView, stockpo: stockPOView, stockpurchases: stockPurchasesView, stockreturns: stockReturnsView, stockso: stockSOView, stocksales: stockSalesView, stockpos: stockPOSView, stockquotes: stockQuotesView, stocksalesreturns: stockSalesReturnsView, stocklocations: stockLocationsView, stocktransfers: stockTransfersView, stockexpenses: stockExpensesView, stockexpensecats: stockExpenseCatsView, stockaccounts: stockAccountsView, stocknotif: stockNotifView, stockreports: stockReportsView, stockin: stockInView, stockout: stockOutView, stockadjust: stockAdjustView, stockmoves: stockMovesView, stockepi: stockEpiView, btphome: btpHomeView, btpmaterials: btpMaterialsView, btpcategories: btpCategoriesView, btpwarehouses: btpWarehousesView, btpprojects: btpProjectsView, btpproject: btpProjectView, btpmoves: btpMovesView, btprequests: btpRequestsView, btpdeliveries: btpDeliveriesView, btpconsumption: btpConsumptionView, btpreports: btpReportsView, btpbrands: btpBrandsView, btpimport: btpImportView, btpclients: btpClientsView, btpsuppliers: btpSuppliersView, btppo: btpPOView, btppurchases: btpPurchasesView, btpreturns: btpReturnsView, btpepi: btpEpiView, btpexpenses: btpExpensesView, btpaccounts: btpAccountsView, btpnotif: btpNotifView, smqworkspace: smqWorkspaceView, smqhome: smqHome, smqconform: smqConformiteView, smqprocesses: smqProcessesView, smqaxes: smqAxesView, smqstakeholders: smqStakeholdersView, smqscope: smqScopeView, smqveille: smqVeilleView, smqgov: smqGovView, smqdocs: smqDocsView, smqregister: smqRegisterView, smqdoctypes: smqDocTypesView, smqindicators: smqIndicatorsView, smqtdb: smqTdbListView, smqimprovements: smqImprovementsView, smqevents: smqEventsView, smqaudits: smqAuditsView, smqactions: smqActionsView, smqrisks: smqRisksView, smqsatisfaction: smqSatisfactionView, smqclaims: smqClaimsView, smqevals: smqEvalsView, smqcompetences: smqCompetencesView, smqsuppliers: smqSupplierEvalsView, smqequipment: smqEquipmentView, smqreviews: smqReviewsView, smqconformity: smqConformityView, discussion: discussionView, backuphome: backuphomeView, platusers: platusersView, platmaint: platMaintView, sysops: sysopsView, presence: presenceView, sites: sitesView, pointage: pointageReviewView, inospointage: inosPointageView, assurance: assuranceView, assreseau: assReseauView, assconso: assConsoView, ayantsdroit: ayantsDroitView, emprequests: empRequestsView, astuces: astucesView, none };
   const _fn = _VIEWS[k] || none;
   const _v = document.getElementById("view");
   if (_v) _v.innerHTML = mmLoading();
@@ -4892,6 +4893,7 @@ async function platformHomeView(){
     <div class="adm-grid">
       ${_admTile(I('<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M8 7h2M14 7h2M8 11h2M14 11h2M10.5 21v-3h3v3"/>'),"#0f172a","Entreprises (tenants)","Créer, configurer et suspendre les entreprises clientes.","tenants")}
       ${_admTile(I('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>'),"#6366f1","Abonnements & licences","Suivi des licences par module, échéances et paiements.","subs")}
+      ${_admTile(I('<rect x="3" y="4" width="18" height="13" rx="1.5"/><path d="M8 21h8M12 17v4"/><path d="M9.5 10.5l2 2 3.5-3.5"/>'),"#065f46","Licences Windows","Clés de la version installable : activations, révocation, bulletins de taux.","winlic")}
       ${_admTile(I('<path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>'),"#16a34a","Tarifs & paiements","Grille tarifaire des modules et moyens de paiement.","pricing")}
       ${_admTile(I('<path d="M7 3h9l4 4v14H7z"/><path d="M16 3v4h4"/><path d="M10 12h7M10 16h5"/>'),"#a855f7","Mentions légales","CGU, confidentialité et documents légaux plateforme.","legal")}
       ${_admTile(I('<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 8h5M18.5 5.5v5"/>'),"#0ea5e9","Admins plateforme","Comptes super-administrateur et leurs accès.","superadmins")}
@@ -6227,6 +6229,100 @@ async function legalDeleteDoc(){
   try{ await api("/tenants/config/legal/"+doc,{method:"DELETE"});
     await legalLoadCustom(); alert("Document supprimé (retour au défaut)."); legalView(); }
   catch(e){ alert(e.message); }
+}
+/* ================= Plateforme : licences de la version Windows (SADM) ================= */
+const _wlDay=(s)=>s?String(s).slice(0,10).split("-").reverse().join("/"):"—";
+const _WL_STATE={ACTIVE:'<span class="tag green">Active</span>',REVOKED:'<span class="tag" style="background:#dc2626;color:#fff">Révoquée</span>'};
+async function winLicView(){
+  view.innerHTML='<h1 style="margin:0 0 8px">Licences Windows</h1><div class="panel">Chargement…</div>';
+  let d; try{ d=await api("/licences"); }catch(e){ view.innerHTML='<div class="adm-wrap"><h1>Licences Windows</h1><div class="panel">'+esc(e.message)+'</div></div>'; return; }
+  window._WL=d;
+  const dt=(s)=>s?new Date(s).toLocaleDateString("fr-FR"):"—";
+  const row=(l)=>{ const acts=(l.activations||[]).filter(a=>a.status==="ACTIVE"); const exp=new Date(l.expiresAt)<new Date();
+    return `<tr><td><b>${esc(l.holder)}</b><div class="note-inline">NIU ${esc(l.niu)}</div></td><td><code>${esc(l.lid)}</code></td>
+      <td>${_WL_STATE[l.status]||esc(l.status)}${exp?' <span class="tag amber">Expirée</span>':''}</td><td>${_wlDay(l.expiresAt)}</td>
+      <td>${l.maxEmployees} / ${l.maxUsers}</td><td>${acts.length} / ${l.maxActivations}</td>
+      <td>${l.relayOnline?'<span class="tag green">● en ligne</span>':'<span class="tag gray">hors ligne</span>'}</td>
+      <td style="white-space:nowrap"><button class="btn ghost sm" onclick="winLicOpen('${esc(l.lid)}')">Détails</button></td></tr>`; };
+  view.innerHTML=`<div class="adm-wrap">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h1 style="margin:0">Licences Windows</h1>
+      <div style="display:flex;gap:8px"><button class="btn ghost sm" onclick="winRatesForm()">Publier des taux</button><button class="btn p sm" onclick="winLicForm()" ${d.configured?"":"disabled"}>Nouvelle licence</button></div></div>
+    <div class="note" style="margin:6px 0 12px">Licences de l'application installable « MBOKA Mon RH » pour Windows : clé signée par ce serveur, activation liée à l'ordinateur, contrôle tous les 30 jours (60 jours de grâce), puis consultation seule. Ces licences ne touchent à aucune donnée des sociétés en ligne.</div>
+    ${d.configured?"":'<div class="panel" style="border-color:#dc2626;color:#991b1b">Clé de signature non configurée sur le serveur : définissez LICENCE_PRIVATE_KEY_FILE (voir desktop/README.md).</div>'}
+    <div class="panel" style="overflow-x:auto"><table>
+      <tr><th>Titulaire</th><th>N° de licence</th><th>État</th><th>Expire le</th><th>Employés / utilisateurs</th><th>Postes</th><th>Relais mobile</th><th></th></tr>
+      ${(d.licences||[]).length?d.licences.map(row).join(""):'<tr><td colspan="8" class="note-inline">Aucune licence émise.</td></tr>'}
+    </table></div>
+    <h3 style="margin:18px 0 6px">Bulletins de taux publiés</h3>
+    <div class="panel" style="overflow-x:auto"><table><tr><th>Version</th><th>Titre</th><th>Publié le</th><th>Changements</th></tr>
+      ${(d.rates||[]).length?d.rates.map(r=>`<tr><td>${r.version}</td><td>${esc(r.title)}</td><td>${dt(r.publishedAt)}</td><td><code>${esc(JSON.stringify(r.changes))}</code></td></tr>`).join(""):'<tr><td colspan="4" class="note-inline">Aucun bulletin.</td></tr>'}</table>
+      <div class="note-inline" style="margin-top:6px">Les installations reçoivent le dernier bulletin au contrôle suivant ; l'administrateur de chaque société décide de l'appliquer.</div></div>
+  </div>`;
+}
+function _wlModal(html){ const bg=document.createElement("div"); bg.className="modal-bg"; bg.innerHTML=`<div class="modal" style="max-width:640px;width:94%">${html}</div>`;
+  bg.addEventListener("click",e=>{ if(e.target===bg) bg.remove(); }); document.body.appendChild(bg); return bg; }
+function winLicForm(lid){
+  const l=lid?(window._WL.licences||[]).find(x=>x.lid===lid):null;
+  const mods=Object.keys(MODULE_LABELS);
+  const exp=l?l.expiresAt.slice(0,10):new Date(Date.now()+365*864e5).toISOString().slice(0,10);
+  _wlModal(`<b>${l?"Modifier la licence "+esc(l.lid):"Nouvelle licence Windows"}</b>
+    <div class="grid2" style="margin-top:10px"><div><label>Raison sociale</label><input id="wlHolder" value="${esc(l?l.holder:"")}"></div><div><label>NIU</label><input id="wlNiu" value="${esc(l?l.niu:"")}" placeholder="M123456789012X"></div>
+    <div><label>Employés actifs max.</label><input id="wlEmp" type="number" min="1" value="${l?l.maxEmployees:50}"></div><div><label>Utilisateurs max.</label><input id="wlUsr" type="number" min="1" value="${l?l.maxUsers:5}"></div>
+    <div><label>Postes (activations) max.</label><input id="wlAct" type="number" min="1" value="${l?l.maxActivations:2}"></div><div><label>Expire le</label><input id="wlExp" type="date" value="${exp}"></div></div>
+    <label style="margin-top:8px">Modules (RH et Carrière toujours inclus)</label>
+    <div>${mods.map(k=>`<label class="chk"><input type="checkbox" data-wm="${k}" ${l&&(l.modules||[]).includes(k)?"checked":""}><span>${MODULE_LABELS[k]}</span></label>`).join("")}</div>
+    <label>Notes internes</label><textarea id="wlNotes" rows="2">${esc(l&&l.notes||"")}</textarea>
+    <div class="note-inline">Une modification (modules, limites, date) est prise en compte par l'installation à son prochain contrôle en ligne.</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn ghost sm" onclick="this.closest('.modal-bg').remove()">Annuler</button>
+    <button class="btn p sm" onclick="winLicSave(${l?`'${esc(l.lid)}'`:"null"},this)">${l?"Enregistrer":"Créer la licence"}</button></div>`);
+}
+async function winLicSave(lid,btn){
+  const m=btn.closest(".modal"); const v=(id)=>m.querySelector("#"+id).value;
+  const body={holder:v("wlHolder"),niu:v("wlNiu"),maxEmployees:Number(v("wlEmp")),maxUsers:Number(v("wlUsr")),maxActivations:Number(v("wlAct")),expiresAt:v("wlExp"),notes:v("wlNotes"),
+    modules:[...m.querySelectorAll("input[data-wm]")].filter(c=>c.checked).map(c=>c.dataset.wm)};
+  try{ const r=await api("/licences"+(lid?"/"+encodeURIComponent(lid):""),{method:lid?"PUT":"POST",body:JSON.stringify(body)}); btn.closest(".modal-bg").remove(); await winLicView(); winLicShowKey(r.lid,r.key); }
+  catch(e){ alert(e.message); }
+}
+function winLicShowKey(lid,key){
+  _wlModal(`<b>Clé de licence ${esc(lid)}</b><div class="note" style="margin:6px 0">À remettre au client (e-mail ou clé USB). Il la colle dans l'écran « Activer la licence » au premier lancement.</div>
+    <textarea readonly rows="6" style="width:100%;font-family:Consolas,monospace;font-size:11px" onclick="this.select()">${esc(key)}</textarea>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn ghost sm" onclick="navigator.clipboard.writeText(this.closest('.modal').querySelector('textarea').value)">Copier</button><button class="btn p sm" onclick="this.closest('.modal-bg').remove()">Fermer</button></div>`);
+}
+async function winLicOpen(lid){
+  const l=(window._WL.licences||[]).find(x=>x.lid===lid); if(!l) return;
+  const dt=(s)=>s?new Date(s).toLocaleString("fr-FR"):"—";
+  _wlModal(`<b>${esc(l.holder)} — ${esc(l.lid)}</b> ${_WL_STATE[l.status]||""}
+    <div class="note" style="margin:6px 0">Modules : ${esc((l.modules||[]).join(", "))} · ${l.maxEmployees} employés · ${l.maxUsers} utilisateurs · expire le ${_wlDay(l.expiresAt)}${l.notes?"<br>"+esc(l.notes):""}</div>
+    <div class="scroll"><table><tr><th>Ordinateur</th><th>Version</th><th>Activé le</th><th>Dernier contrôle</th><th>État</th><th></th></tr>
+    ${(l.activations||[]).map(a=>`<tr><td>${esc(a.machineName||"?")}<div class="note-inline"><code>${esc(a.fp)}</code></div></td><td>${esc(a.appVersion||"")}</td><td>${dt(a.activatedAt)}</td><td>${dt(a.lastCheckin)}</td>
+      <td>${a.status==="ACTIVE"?'<span class="tag green">Actif</span>':'<span class="tag gray">Libéré</span>'}</td>
+      <td>${a.status==="ACTIVE"?`<button class="btn ghost sm" onclick="winLicAct('${esc(l.lid)}','${esc(a.id)}',this)">Libérer</button>`:""}</td></tr>`).join("")||'<tr><td colspan="6" class="note-inline">Jamais activée.</td></tr>'}</table></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:10px">
+      <button class="btn ghost sm" onclick="winLicKey('${esc(l.lid)}')">Afficher la clé</button>
+      <button class="btn ghost sm" onclick="this.closest('.modal-bg').remove();winLicForm('${esc(l.lid)}')">Modifier</button>
+      ${l.status==="ACTIVE"?`<button class="btn ghost sm" style="color:#b91c1c" onclick="winLicStatus('${esc(l.lid)}','revoke',this)">Révoquer</button>`:`<button class="btn ghost sm" onclick="winLicStatus('${esc(l.lid)}','reinstate',this)">Rétablir</button>`}
+      <button class="btn p sm" onclick="this.closest('.modal-bg').remove()">Fermer</button></div>`);
+}
+async function winLicKey(lid){ try{ const r=await api("/licences/"+encodeURIComponent(lid)+"/key"); winLicShowKey(lid,r.key); }catch(e){ alert(e.message); } }
+async function winLicAct(lid,aid,btn){ if(!confirm("Libérer ce poste ? Il passera en consultation seule à son prochain contrôle et une activation se libère.")) return;
+  try{ await api("/licences/"+encodeURIComponent(lid)+"/activations/"+encodeURIComponent(aid)+"/release",{method:"POST"}); btn.closest(".modal-bg").remove(); await winLicView(); winLicOpen(lid); }catch(e){ alert(e.message); } }
+async function winLicStatus(lid,act,btn){ if(act==="revoke"&&!confirm("Révoquer cette licence ? Les postes passeront en consultation seule à leur prochain contrôle.")) return;
+  try{ await api("/licences/"+encodeURIComponent(lid)+"/"+act,{method:"POST"}); btn.closest(".modal-bg").remove(); await winLicView(); }catch(e){ alert(e.message); } }
+function winRatesForm(){
+  const keys=(window._WL&&window._WL.rateKeys)||[];
+  _wlModal(`<b>Publier un bulletin de taux (CNPS / IRPP…)</b>
+    <div class="note" style="margin:6px 0">Laissez vide ce qui ne change pas. Le barème IRPP se saisit en JSON, ex. [{"upTo":166667,"rate":0.1},…]. Les installations le proposent à l'administrateur, jamais appliqué automatiquement.</div>
+    <label>Titre</label><input id="wrTitle" value="Mise à jour des taux"><label>Notes</label><textarea id="wrNotes" rows="2"></textarea>
+    <label>En vigueur à partir du</label><input id="wrFrom" type="date">
+    <div class="grid2" style="margin-top:8px">${keys.map(k=>`<div><label>${esc(k)}</label><input data-wr="${esc(k)}" placeholder="inchangé"></div>`).join("")}</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn ghost sm" onclick="this.closest('.modal-bg').remove()">Annuler</button><button class="btn p sm" onclick="winRatesSave(this)">Publier</button></div>`);
+}
+async function winRatesSave(btn){
+  const m=btn.closest(".modal"); const changes={};
+  try{ m.querySelectorAll("input[data-wr]").forEach(i=>{ const v=i.value.trim(); if(!v) return; changes[i.dataset.wr]= i.dataset.wr==="irpp.brackets"?JSON.parse(v):Number(v.replace(",",".")); }); }
+  catch(e){ return alert("Barème IRPP : JSON invalide"); }
+  try{ await api("/licences/rates",{method:"POST",body:JSON.stringify({title:m.querySelector("#wrTitle").value,notes:m.querySelector("#wrNotes").value,effectiveFrom:m.querySelector("#wrFrom").value||null,changes})});
+    btn.closest(".modal-bg").remove(); winLicView(); }catch(e){ alert(e.message); }
 }
 /* ================= Plateforme : abonnements & licences (SADM) ================= */
 function subXAF(n){ return Number(n||0).toLocaleString('fr-FR')+' FCFA'; }
