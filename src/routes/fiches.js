@@ -49,7 +49,9 @@ async function textOf(filePath, name) {
     const buf = fs.readFileSync(filePath);
     try {
       const pdfParse = require("pdf-parse");
-      return (await pdfParse(buf)).text;
+      // Copie dans un Uint8Array autonome : un fichier < 4 Ko est lu dans le pool partagé de
+      // Buffer (byteOffset ≠ 0) et le pdf.js embarqué ignore ce décalage -> « bad XRef entry ».
+      return (await pdfParse(new Uint8Array(buf))).text;
     } catch (err) {
       // Fallback for PDFs the parser cannot read: pull text from uncompressed streams
       const raw = buf.toString("latin1");
