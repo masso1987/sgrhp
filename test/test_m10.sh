@@ -7,7 +7,7 @@ ADM=$(tok admin@cible-rh.ci); GPF=$(tok gpf@cible-rh.ci)
 
 # public branding (no auth) so login screen can theme itself
 c=$(curl -s -o /tmp/br.json -w '%{http_code}' $B/branding); chk $c 200 "branding readable without auth"
-D=$(python3 -c 'import json;d=json.load(open("/tmp/br.json"));print("appName" in d and "colors" in d and "sectionColors" in d)'); chk $D True "branding has appName, colors, sectionColors"
+D=$(python3 -c 'import sys,json;d=json.load(sys.stdin);print("appName" in d and "colors" in d and "sectionColors" in d)' < /tmp/br.json); chk $D True "branding has appName, colors, sectionColors"
 
 # admin updates theme
 R=$(curl -s -X PUT $B/settings/branding -H "Authorization: Bearer $ADM" -H 'Content-Type: application/json' -d '{"appName":"MonRH","colors":{"primary":"#004080","accent":"#ff6600"},"sectionColors":{"career":"#8800cc"},"density":"compact"}')
