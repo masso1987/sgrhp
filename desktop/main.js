@@ -50,7 +50,7 @@ async function startServer() {
   server = utilityProcess.fork(path.join(APP_DIR, "src", "server.js"), [], {
     serviceName: "MBOKA Mon RH — serveur", stdio: "pipe",
     env: { ...process.env, MBOKA_DESKTOP: "1", MBOKA_ROOT_DIR: ROOT, DATA_DIR: DIRS.data, UPLOADS_DIR: DIRS.uploads, PORT: String(port), HOST: "127.0.0.1",
-      NODE_ENV: "production", JWT_SECRET: secrets().jwtSecret, ENFORCE_2FA: "false", TRUST_PROXY: "1", MBOKA_VERSION: app.getVersion() },
+      NODE_ENV: "production", JWT_SECRET: secrets().jwtSecret, TRUST_PROXY: "1", MBOKA_VERSION: app.getVersion() },
   });
   server.stdout && server.stdout.pipe(out); server.stderr && server.stderr.pipe(out);
   server.on("exit", (code) => {

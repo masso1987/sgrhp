@@ -20,7 +20,10 @@ une licence signée par Mboka Tech.
 1. **Activer la licence** : coller la clé `MBK1-…` remise par Mboka Tech (Internet nécessaire).
 2. **Première configuration** : forme juridique, ville, représentant… (nom et NIU viennent de la licence),
    puis le compte administrateur. Aucune donnée ni compte de démonstration, aucun super-administrateur.
-3. Connexion avec ce compte → l'application habituelle.
+3. Connexion avec ce compte → l'application habituelle. Comme sur le portail, la **double
+   authentification (TOTP)** est exigée pour les administrateurs : à la première connexion, scanner le
+   QR code avec une application d'authentification (Google Authenticator, Microsoft Authenticator…).
+   Les codes fonctionnent hors ligne. La règle se règle ensuite dans Paramètres > Sécurité.
 
 Menu **Fichier** : sauvegarder maintenant, restaurer une sauvegarde, ouvrir le dossier des sauvegardes.
 Menu **Aide > Licence** : état, contrôle immédiat, changer de clé, libérer le poste, bulletins de taux,
