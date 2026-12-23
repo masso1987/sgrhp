@@ -165,8 +165,11 @@ function mount(app) {
     const s = lic.status();
     if (["none", "invalid", "inactive"].includes(s.state)) return res.redirect("/desktop/licence.html");
     if (!setupDone()) return res.redirect("/desktop/setup.html");
-    if (!indexHtml) indexHtml = fs.readFileSync(path.join(require("../paths").ROOT, "public", "index.html"), "utf8")
-      .replace("</body>", '<script src="/desktop/banner.js"></script></body>');
+    if (!indexHtml) {
+      // Dernier </body> du fichier : les scripts de l'application contiennent aussi « </body> » dans des chaînes.
+      const h = fs.readFileSync(path.join(require("../paths").ROOT, "public", "index.html"), "utf8"), i = h.lastIndexOf("</body>");
+      indexHtml = h.slice(0, i) + '<script src="/desktop/banner.js"></script>' + h.slice(i);
+    }
     res.setHeader("Cache-Control", "no-cache"); res.type("html").send(indexHtml);
   });
 }

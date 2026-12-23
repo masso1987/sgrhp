@@ -13,7 +13,8 @@ const root = process.argv[2];
 if (!root) { console.error("dossier manquant"); process.exit(1); }
 const files = [];
 const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name);
-  if (e.isDirectory()) walk(p); else if (e.name.endsWith(".js")) files.push(p); } };
+  // src/desktop/ui : fichiers servis au navigateur, à laisser en JavaScript.
+  if (e.isDirectory()) { if (p !== path.join(root, "src", "desktop", "ui")) walk(p); } else if (e.name.endsWith(".js")) files.push(p); } };
 walk(path.join(root, "src")); walk(path.join(root, "db")); files.push(path.join(root, "main.js"));
 
 let n = 0;
