@@ -1,0 +1,2 @@
+# Scripts shell de test exécutés sous Linux (CI, conteneur) : toujours en LF.
+test/*.sh text eol=lf
