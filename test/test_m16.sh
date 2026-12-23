@@ -4,6 +4,10 @@
 B=http://localhost:4000/api
 pass=0;fail=0
 chk(){ if [ "$1" = "$2" ];then pass=$((pass+1));echo "PASS: $3";else fail=$((fail+1));echo "FAIL: $3 (got $1 want $2)";fi; }
+# Mot de passe temporaire : la connexion renvoie un changeToken (403) ; on fixe le mot de passe définitif puis on se reconnecte.
+otp_login(){ CT=$(curl -s $B/login -H 'Content-Type: application/json' -d "{\"email\":\"$1\",\"password\":\"$2\"}" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("changeToken",""))')
+  curl -s -o /dev/null -X POST $B/password/first-change -H 'Content-Type: application/json' -d "{\"changeToken\":\"$CT\",\"next\":\"$3\"}"
+  curl -s $B/login -H 'Content-Type: application/json' -d "{\"email\":\"$1\",\"password\":\"$3\"}" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("token",""))'; }
 login(){ curl -s $B/login -H 'Content-Type: application/json' -d "{\"email\":\"$1\",\"password\":\"$2\"}" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("token",""))'; }
 
 SADM=$(login superadmin@sgrhp.io Superadmin2026)
@@ -18,7 +22,7 @@ T1EMP=$(curl -s $B/employees -H "Authorization: Bearer $T1ADM" | python3 -c 'imp
 R=$(curl -s -X POST $B/tenants -H "Authorization: Bearer $SADM" -H 'Content-Type: application/json' -d '{"name":"Beta Industries","legalForm":"SARL","rccm":"RC/DLA/2026/B/55","niu":"M900000000009B","hqCity":"Yaoundé","legalRep":"Directeur Beta","email":"dg@beta.cm","adminEmail":"admin@beta.cm","adminName":"Admin Beta"}')
 TP=$(echo $R | python3 -c 'import sys,json;print(json.load(sys.stdin)["admin"]["tempPassword"])')
 BID=$(echo $R | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
-BADM=$(login admin@beta.cm "$TP")
+BADM=$(otp_login admin@beta.cm "$TP" 'Beta-Admin2026!')
 [ -n "$BADM" ] && chk 1 1 "tenant B admin can log in" || chk 0 1 "B admin login"
 
 # B sees ZERO employees (isolation from t1)

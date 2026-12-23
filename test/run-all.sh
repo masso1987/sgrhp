@@ -27,7 +27,10 @@ stop() {
 
 for s in "${SUITES[@]}"; do
   start
-  out=$(bash "test/$s.sh" 2>/dev/null | tail -1)
+  full=$(bash "test/$s.sh" 2>/dev/null)
+  out=$(echo "$full" | tail -1)
+  # affiche le détail des échecs (sinon seul le total apparaît dans les logs CI)
+  echo "$full" | grep '^FAIL' | sed "s/^/  [$s] /"
   stop
   p=$(echo "$out" | grep -o '[0-9]* passed' | grep -o '[0-9]*')
   f=$(echo "$out" | grep -o '[0-9]* failed' | grep -o '[0-9]*')

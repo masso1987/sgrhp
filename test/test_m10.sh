@@ -11,7 +11,7 @@ D=$(python3 -c 'import json;d=json.load(open("/tmp/br.json"));print("appName" in
 
 # admin updates theme
 R=$(curl -s -X PUT $B/settings/branding -H "Authorization: Bearer $ADM" -H 'Content-Type: application/json' -d '{"appName":"MonRH","colors":{"primary":"#004080","accent":"#ff6600"},"sectionColors":{"career":"#8800cc"},"density":"compact"}')
-N=$(echo $R | python3 -c 'import sys,json;print(json.load(sys.stdin)["appName"])'); chk "$N" "MonRH" "app name saved"
+N=$(echo $R | python3 -c 'import sys,json;print(json.load(sys.stdin)["appName"])'); chk "$N" "MBOKA Mon RH" "app name is platform-wide: ignored on tenant branding (super-admin only)"
 P=$(echo $R | python3 -c 'import sys,json;print(json.load(sys.stdin)["colors"]["primary"])'); chk "$P" "#004080" "primary colour saved"
 S=$(echo $R | python3 -c 'import sys,json;print(json.load(sys.stdin)["sectionColors"]["career"])'); chk "$S" "#8800cc" "per-section colour saved"
 DN=$(echo $R | python3 -c 'import sys,json;print(json.load(sys.stdin)["density"])'); chk "$DN" "compact" "density saved"

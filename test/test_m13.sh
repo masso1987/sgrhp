@@ -1,6 +1,10 @@
 B=http://localhost:4000/api
 pass=0;fail=0
 chk(){ if [ "$1" = "$2" ];then pass=$((pass+1));echo "PASS: $3";else fail=$((fail+1));echo "FAIL: $3 (got $1 want $2)";fi; }
+# Mot de passe temporaire : la connexion renvoie un changeToken (403) ; on fixe le mot de passe définitif puis on se reconnecte.
+otp_login(){ CT=$(curl -s $B/login -H 'Content-Type: application/json' -d "{\"email\":\"$1\",\"password\":\"$2\"}" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("changeToken",""))')
+  curl -s -o /dev/null -X POST $B/password/first-change -H 'Content-Type: application/json' -d "{\"changeToken\":\"$CT\",\"next\":\"$3\"}"
+  curl -s $B/login -H 'Content-Type: application/json' -d "{\"email\":\"$1\",\"password\":\"$3\"}" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("token",""))'; }
 SADM=$(curl -s $B/login -H 'Content-Type: application/json' -d '{"email":"superadmin@sgrhp.io","password":"Superadmin2026"}' | python3 -c 'import sys,json;print(json.load(sys.stdin).get("token",""))')
 # overview
 O=$(curl -s $B/tenants/stats/overview -H "Authorization: Bearer $SADM")
@@ -12,7 +16,7 @@ TID=$(echo $R | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
 TP=$(echo $R | python3 -c 'import sys,json;print(json.load(sys.stdin)["admin"]["tempPassword"])')
 [ -n "$TP" ] && chk 1 1 "tenant created with admin (temp pw: $TP)" || chk 0 1 "admin provisioned"
 # the new admin can log in
-NT=$(curl -s $B/login -H 'Content-Type: application/json' -d "{\"email\":\"admin@beta.cm\",\"password\":\"$TP\"}" | python3 -c 'import sys,json;print(bool(json.load(sys.stdin).get("token")))')
+NT=$( [ -n "$(otp_login admin@beta.cm "$TP" 'Beta-Admin2026!')" ] && echo True || echo False )
 chk "$NT" True "provisioned tenant admin can log in"
 # list tenant users
 N=$(curl -s $B/tenants/$TID/users -H "Authorization: Bearer $SADM" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)))')
