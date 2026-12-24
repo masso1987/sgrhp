@@ -1,0 +1,46 @@
+﻿CONTRAT DE LICENCE D'UTILISATEUR FINAL — MBOKA MON RH (VERSION WINDOWS)
+
+PROJET — À FAIRE RELIRE PAR UN CONSEIL JURIDIQUE AVANT DIFFUSION
+
+Éditeur : Mboka Tech, Cameroun (ci-après « l'Éditeur »).
+Logiciel : MBOKA Mon RH, version installable pour Windows, y compris ses mises à jour, sa documentation et les services en ligne associés (ci-après « le Logiciel »).
+Client : la personne morale désignée dans la clé de licence (raison sociale et NIU), ci-après « le Licencié ».
+
+En installant ou en utilisant le Logiciel, le Licencié accepte le présent contrat. S'il ne l'accepte pas, il ne doit pas installer le Logiciel.
+
+1. OBJET ET CONCESSION
+1.1. L'Éditeur concède au Licencié un droit d'utilisation non exclusif, non cessible et non transférable du Logiciel, pour ses besoins internes, pendant la durée et dans les limites figurant dans la clé de licence : nombre d'employés actifs, nombre d'utilisateurs, modules, nombre de postes et date d'expiration.
+1.2. Le Logiciel est concédé sous licence, non vendu. L'Éditeur conserve tous les droits de propriété intellectuelle sur le Logiciel.
+
+2. ACTIVATION ET CONTRÔLE DE LA LICENCE
+2.1. Le Logiciel doit être activé en ligne auprès des serveurs de l'Éditeur. L'activation est liée à l'ordinateur au moyen d'une empreinte technique anonyme ; le nombre d'ordinateurs activés est limité.
+2.2. Le Logiciel contacte les serveurs de l'Éditeur environ tous les trente (30) jours. Sans contact pendant soixante (60) jours supplémentaires, ou à l'expiration ou à la révocation de la licence, le Logiciel passe en mode consultation seule : les données restent consultables et exportables, mais aucune nouvelle saisie ni nouvelle paie n'est possible jusqu'à régularisation.
+2.3. Lors de l'activation et des contrôles, seules les informations nécessaires sont transmises : numéro de licence, empreinte de l'ordinateur, nom de l'ordinateur et version du Logiciel. Aucune donnée relative aux employés, à la paie ou à la comptabilité n'est transmise.
+2.4. Le changement d'ordinateur se fait en libérant le poste depuis le Logiciel ou en contactant l'Éditeur.
+
+3. RESTRICTIONS
+Le Licencié s'interdit, sauf disposition légale impérative contraire : de copier le Logiciel au-delà du nombre de postes autorisés ; de le décompiler, le désassembler ou tenter d'en reconstituer le code source ; de contourner ou neutraliser le système de licence ou le contrôle d'intégrité ; de modifier le Logiciel ou ses fichiers ; de le louer, le prêter, le sous-licencier ou le mettre à disposition de tiers ; de supprimer les mentions de licence figurant sur les documents produits (bulletins de paie, factures, états).
+
+4. DONNÉES DU LICENCIÉ
+4.1. Les données saisies dans le Logiciel sont la propriété du Licencié et sont enregistrées sur son ordinateur. Le Licencié est responsable de leur conservation, de leurs sauvegardes et de la sécurité de son poste.
+4.2. Le Logiciel réalise des sauvegardes automatiques sur le même ordinateur ; le Licencié est invité à en conserver une copie sur un autre support ou à activer la sauvegarde en ligne.
+4.3. Le Licencié est responsable du traitement des données personnelles de ses employés au regard de la réglementation camerounaise applicable en matière de protection des données à caractère personnel.
+
+5. SERVICES EN LIGNE
+Les mises à jour, les bulletins de taux (CNPS, IRPP…), le relais de l'application mobile et la sauvegarde en ligne nécessitent une connexion Internet et peuvent être modifiés par l'Éditeur. Les bulletins de taux sont proposés à titre d'information ; leur application relève de la décision du Licencié, qui reste responsable de la conformité de ses paies et déclarations.
+
+6. GARANTIE ET RESPONSABILITÉ
+6.1. L'Éditeur garantit que le Logiciel fonctionne pour l'essentiel conformément à sa documentation pendant quatre-vingt-dix (90) jours à compter de l'activation. Le seul recours du Licencié est la correction ou le remplacement du Logiciel.
+6.2. Le Licencié vérifie les résultats produits (bulletins, déclarations, états comptables) avant tout usage officiel.
+6.3. Dans les limites permises par la loi, la responsabilité de l'Éditeur est limitée aux dommages directs et plafonnée au montant payé par le Licencié pour la licence au cours des douze (12) derniers mois.
+
+7. DURÉE ET RÉSILIATION
+Le contrat prend effet à l'installation et dure jusqu'à la date d'expiration de la licence. En cas de manquement grave du Licencié, notamment aux articles 3 et 8, l'Éditeur peut révoquer la licence après mise en demeure restée sans effet pendant quinze (15) jours. Le Licencié conserve l'accès en consultation à ses données.
+
+8. PAIEMENT
+Le prix, la durée et les conditions de paiement figurent dans le bon de commande ou la facture de l'Éditeur. Le défaut de paiement peut entraîner le non-renouvellement de la licence.
+
+9. DROIT APPLICABLE
+Le présent contrat est régi par le droit camerounais et l'Acte uniforme OHADA applicable. Tout litige sera soumis, à défaut d'accord amiable, aux juridictions compétentes de Douala.
+
+Contact : Mboka Tech — portal.mboketech.com

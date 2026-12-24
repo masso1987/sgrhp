@@ -17,7 +17,7 @@ const chat = require("../chat");
 const auth = require("../auth");
 
 if (!db.dmMessages) db.dmMessages = [];
-const MSG_DIR = path.join(__dirname, "..", "..", "uploads", "msg");
+const MSG_DIR = path.join(require("../paths").UPLOADS_DIR, "msg");
 fs.mkdirSync(MSG_DIR, { recursive: true });
 const upload = multer({
   storage: multer.diskStorage({

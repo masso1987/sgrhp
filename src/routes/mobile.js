@@ -14,13 +14,13 @@ const notify = require("../notify");
 const path = require("path");
 const fs = require("fs");
 const multer = require("multer");
-const REQ_DIR = path.join(__dirname, "..", "..", "uploads", "requests");
+const REQ_DIR = path.join(require("../paths").UPLOADS_DIR, "requests");
 fs.mkdirSync(REQ_DIR, { recursive: true });
 const reqUpload = multer({
   storage: multer.diskStorage({ destination: REQ_DIR, filename: (q, f, cb) => cb(null, `${Date.now()}-${Math.random().toString(16).slice(2, 8)}-${(f.originalname || "doc").replace(/[^\w.\-]/g, "_")}`) }),
   limits: { fileSize: 15 * 1024 * 1024 },
 });
-const ATT_DIR = path.join(__dirname, "..", "..", "uploads", "attendance");
+const ATT_DIR = path.join(require("../paths").UPLOADS_DIR, "attendance");
 fs.mkdirSync(ATT_DIR, { recursive: true });
 const attUpload = multer({
   storage: multer.diskStorage({ destination: ATT_DIR, filename: (q, f, cb) => cb(null, `${Date.now()}-${Math.random().toString(16).slice(2, 8)}.jpg`) }),
