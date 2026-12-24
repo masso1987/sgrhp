@@ -6,7 +6,13 @@
 const fs = require("fs");
 const path = require("path");
 const h = fs.readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8");
-let js = h.match(/<script>([\s\S]*)<\/script>\s*<\/body>/)[1];
+// La page contient plusieurs <script> classiques (application, puis CGU/confidentialité
+// après la modale légale) séparés par du HTML : on les concatène dans l'ordre. Les
+// scripts typés (ld+json) ou externes (src=) sont ignorés ; dans le JS, les balises
+// fermantes sont écrites <\/script>, donc la capture non gourmande s'arrête au bon endroit.
+const blocks = [...h.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+if (!blocks.length) { console.log("FAIL: aucun <script> inline trouvé\n\nRESULT: 0 passed, 1 failed"); process.exit(1); }
+let js = blocks.join("\n;\n");
 
 const el = () => ({ classList:{add(){},remove(){},toggle(){}}, style:{setProperty(){},background:""},
   querySelectorAll:()=>[], querySelector:()=>null, addEventListener(){}, setAttribute(){}, getAttribute:()=>null,
@@ -17,8 +23,11 @@ global.document = { documentElement:{style:{setProperty(){}},lang:""}, body:{cla
 global.window = { addEventListener(){} };
 global.location = { reload(){}, href:"" };
 global.sessionStorage = { getItem:()=>null, setItem(){}, clear(){} };
-global.localStorage = { getItem:()=>"fr", setItem(){} };
+// Seule la langue est mémorisée ; les autres clés (jeton « t », profil « me »…) sont absentes,
+// comme pour un visiteur non connecté (la page fait JSON.parse sur « me »).
+global.localStorage = { getItem:(k)=>k==="sgrhp_lang"?"fr":null, setItem(){}, removeItem(){} };
 global.fetch = () => Promise.resolve({ ok:true, status:200, json:()=>Promise.resolve([]), headers:{get:()=>null} });
+global.getComputedStyle = () => ({ getPropertyValue:()=>"" });
 global.setInterval = () => 0; global.MutationObserver = class { observe(){} };
 global.alert = () => {}; global.confirm = () => true; global.prompt = () => null; global.FormData = class { append(){} };
 

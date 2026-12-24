@@ -6,13 +6,15 @@ const fs = require("fs");
 const path = require("path");
 
 const html = fs.readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8");
-const js = html.match(/<script>([\s\S]*)<\/script>\s*<\/body>/)[1];
+// Tous les <script> classiques de la page, concaténés (voir test_client_boot.js).
+const js = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).join("\n");
 
 let pass = 0, fail = 0;
 const chk = (c, l) => { if (c) { pass++; console.log("PASS: " + l); } else { fail++; console.log("FAIL: " + l); } };
 
 chk(/const I18N = \{/.test(js), "dictionary present");
-const dict = JSON.parse(js.match(/const I18N = (\{[\s\S]*?\});/)[1]);
+// Littéral d'objet JS (contient des \' : ce n'est pas du JSON strict) — évalué tel quel.
+const dict = new Function("return " + js.match(/const I18N = (\{[\s\S]*?\});/)[1])();
 chk(Object.keys(dict).length > 200, `dictionary covers the interface (${Object.keys(dict).length} entries)`);
 
 const bad = Object.entries(dict).filter(([fr, en]) => typeof en !== "string" || !en.trim());

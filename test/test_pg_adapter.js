@@ -34,6 +34,7 @@ const fakePool = {
   },
   connect: async () => ({ query: fakePool.query, release: () => {} }),
   end: async () => {},
+  on: () => fakePool, // db/postgres écoute « error » / « connect » sur le pool
 };
 
 // inject the stub in place of the real pg driver

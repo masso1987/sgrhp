@@ -9,7 +9,7 @@ SADM=$(curl -s $B/login -H "Content-Type: application/json" -d "{\"email\":\"sup
 [ -n "$SADM" ] && chk 1 1 "super-admin account seeded & can log in" || chk 0 1 "SADM login"
 c=$(curl -s -o /dev/null -w '%{http_code}' $B/tenants -H "Authorization: Bearer $ADM"); chk $c 403 "tenant admin cannot access platform tenants"
 N=$(curl -s $B/tenants -H "Authorization: Bearer $SADM" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)))'); [ "$N" -ge 1 ] && chk 1 1 "seeded tenant (Cible RH) listed ($N)" || chk 0 1 "tenant listed"
-M=$(curl -s $B/tenants/modules -H "Authorization: Bearer $SADM" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(len(d), any(x["key"]=="payroll" for x in d))'); chk "$M" "6 True" "module catalogue (6, incl. payroll)"
+M=$(curl -s $B/tenants/modules -H "Authorization: Bearer $SADM" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(len(d), any(x["key"]=="payroll" for x in d))'); chk "$M" "8 True" "module catalogue (8, incl. payroll)"
 
 # create with missing required -> 400
 c=$(curl -s -o /dev/null -w '%{http_code}' -X POST $B/tenants -H "Authorization: Bearer $SADM" -H 'Content-Type: application/json' -d '{"name":"Test"}'); chk $c 400 "missing required fields rejected"

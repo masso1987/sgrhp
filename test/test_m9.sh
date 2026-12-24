@@ -7,27 +7,26 @@ GPF=$(tok gpf@cible-rh.ci); CD=$(tok cd@cible-rh.ci); UI=$(tok ui@cible-rh.ci); 
 
 # ---- export ----
 curl -s -o /tmp/emp.xlsx "$B/data/export?format=xlsx" -H "Authorization: Bearer $CD"
-python3 -c "import openpyxl,sys;wb=openpyxl.load_workbook('/tmp/emp.xlsx');print('SHEETS',wb.sheetnames)" 2>/dev/null | grep -q "Employés" && chk 1 1 "Excel export has an Employés sheet" || chk 0 1 "xlsx export"
-python3 -c "import openpyxl;wb=openpyxl.load_workbook('/tmp/emp.xlsx');ws=wb['Employés'];print(ws.max_column)" > /tmp/cols 2>/dev/null; C=$(cat /tmp/cols); [ "${C:-0}" -ge 20 ] && chk 1 1 "export includes many fields ($C columns)" || chk 0 1 "many fields ($C)"
+# lecture/écriture Excel avec le paquet npm « xlsx » du projet (pas de dépendance Python openpyxl)
+node -e "const X=require('xlsx');console.log('SHEETS',X.readFile(process.argv[1]).SheetNames.join(','))" /tmp/emp.xlsx 2>/dev/null | grep -q "Employés" && chk 1 1 "Excel export has an Employés sheet" || chk 0 1 "xlsx export"
+node -e "const X=require('xlsx');const ws=X.readFile(process.argv[1]).Sheets['Employés'];console.log(X.utils.decode_range(ws['!ref']).e.c+1)" /tmp/emp.xlsx > /tmp/cols 2>/dev/null; C=$(cat /tmp/cols); [ "${C:-0}" -ge 20 ] && chk 1 1 "export includes many fields ($C columns)" || chk 0 1 "many fields ($C)"
 curl -s -o /tmp/emp.pdf "$B/data/export?format=pdf" -H "Authorization: Bearer $ADM"; head -c4 /tmp/emp.pdf | grep -q "%PDF" && chk 1 1 "PDF export produced" || chk 0 1 "pdf export"
 c=$(curl -s -o /dev/null -w '%{http_code}' "$B/data/export?format=xlsx" -H "Authorization: Bearer $UI"); chk $c 403 "UI role cannot export"
 
 # ---- import template ----
 curl -s -o /tmp/tpl.xlsx "$B/data/import/template" -H "Authorization: Bearer $GPF"; head -c2 /tmp/tpl.xlsx | grep -q "PK" && chk 1 1 "import template downloadable" || chk 0 1 "template"
 
-# ---- build an import file with python (2 good rows, 1 dup CNI, 1 bad category) ----
+# ---- build an import file (2 good rows, 1 dup CNI, 1 bad category) ----
 PF=$(curl -s $B/portfolios -H "Authorization: Bearer $GPF" | python3 -c 'import sys,json;print(json.load(sys.stdin)[0]["name"])')
-python3 - "$PF" <<'PY'
-import openpyxl, sys
-pf=sys.argv[1]
-wb=openpyxl.Workbook(); ws=wb.active
-ws.append(["Nom","Prenoms","Portefeuille","Embauche","Naissance","CNI","Validite CNI","Type contrat","Categorie"])
-ws.append(["NGUEMA","Paul",pf,"2026-01-05","1990-05-05","IMP001","2031-01-01","CDI","B2"])
-ws.append(["ABENA","Marie",pf,"2026-02-05","1992-06-06","IMP002","2031-01-01","CDD","C1"])   # CDD no end date -> error
-ws.append(["DUP","Licate",pf,"2026-03-05","1993-07-07","CI00248837","2031-01-01","CDI","B2"]) # dup CNI (seeded)
-ws.append(["BADCAT","X",pf,"2026-04-05","1994-08-08","IMP004","2031-01-01","CDI","ZZ9"])       # bad category
-wb.save("/tmp/import.xlsx")
-PY
+node -e '
+const X=require("xlsx"); const pf=process.argv[1];
+const rows=[["Nom","Prenoms","Portefeuille","Embauche","Naissance","CNI","Validite CNI","Type contrat","Categorie"],
+ ["NGUEMA","Paul",pf,"2026-01-05","1990-05-05","IMP001","2031-01-01","CDI","B2"],
+ ["ABENA","Marie",pf,"2026-02-05","1992-06-06","IMP002","2031-01-01","CDD","C1"],      // CDD sans date de fin -> erreur
+ ["DUP","Licate",pf,"2026-03-05","1993-07-07","CI00248837","2031-01-01","CDI","B2"],  // CNI en double (seed)
+ ["BADCAT","X",pf,"2026-04-05","1994-08-08","IMP004","2031-01-01","CDI","ZZ9"]];      // catégorie inconnue
+const wb=X.utils.book_new(); X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(rows), "Feuil1");
+X.writeFile(wb, process.argv[2]);' "$PF" /tmp/import.xlsx
 # analyze
 R=$(curl -s -X POST $B/data/import/analyze -H "Authorization: Bearer $GPF" -F file=@/tmp/import.xlsx)
 TOKEN=$(echo $R | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
