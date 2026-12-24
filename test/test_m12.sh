@@ -13,8 +13,8 @@ c=$(curl -s -o /dev/null -w '%{http_code}' $B/login -H 'Content-Type: applicatio
 
 # ---- idle settings ----
 ADM=$(curl -s $B/login -H 'Content-Type: application/json' -d '{"email":"admin@cible-rh.ci","password":"demo123"}' | python3 -c 'import sys,json;print(json.load(sys.stdin).get("token",""))')
-IM=$(curl -s $B/login -H 'Content-Type: application/json' -d '{"email":"admin@cible-rh.ci","password":"demo123"}' | python3 -c 'import sys,json;print(json.load(sys.stdin).get("idleMinutes"))'); chk "$IM" 30 "login returns idleMinutes (default 30)"
-D=$(curl -s $B/settings -H "Authorization: Bearer $ADM" | python3 -c 'import sys,json;print(json.load(sys.stdin)["security"]["idleTimeoutMinutes"])'); chk "$D" 30 "idle timeout in security settings"
+IM=$(curl -s $B/login -H 'Content-Type: application/json' -d '{"email":"admin@cible-rh.ci","password":"demo123"}' | python3 -c 'import sys,json;print(json.load(sys.stdin).get("idleMinutes"))'); chk "$IM" 120 "login returns idleMinutes (default 120)"
+D=$(curl -s $B/settings -H "Authorization: Bearer $ADM" | python3 -c 'import sys,json;print(json.load(sys.stdin)["security"]["idleTimeoutMinutes"])'); chk "$D" 120 "idle timeout in security settings"
 c=$(curl -s -o /dev/null -w '%{http_code}' -X PUT $B/settings/security -H "Authorization: Bearer $ADM" -H 'Content-Type: application/json' -d '{"idleTimeoutMinutes":2}'); chk $c 400 "idle timeout below 5 min rejected"
 R=$(curl -s -X PUT $B/settings/security -H "Authorization: Bearer $ADM" -H 'Content-Type: application/json' -d '{"idleTimeoutMinutes":20}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["idleTimeoutMinutes"])'); chk "$R" 20 "idle timeout configurable"
 IM2=$(curl -s $B/me -H "Authorization: Bearer $ADM" | python3 -c 'import sys,json;print(json.load(sys.stdin)["idleMinutes"])'); chk "$IM2" 20 "/me reflects updated idle minutes"

@@ -14,7 +14,7 @@ P=$(curl -sI http://localhost:4000/ | grep -ci "x-powered-by"); chk $P 0 "x-powe
 # password policy on user creation
 c=$(curl -s -o /dev/null -w '%{http_code}' -X POST $B/users -H "Authorization: Bearer $ADM" -H 'Content-Type: application/json' -d '{"fullName":"Weak","email":"weak@x.ci","role":"GPF","password":"abc"}'); chk $c 400 "weak password rejected (too short)"
 c=$(curl -s -o /dev/null -w '%{http_code}' -X POST $B/users -H "Authorization: Bearer $ADM" -H 'Content-Type: application/json' -d '{"fullName":"NoUpper","email":"nu@x.ci","role":"GPF","password":"abcdefghij1"}'); chk $c 400 "password without uppercase rejected"
-c=$(curl -s -o /dev/null -w '%{http_code}' -X POST $B/users -H "Authorization: Bearer $ADM" -H 'Content-Type: application/json' -d '{"fullName":"Strong","email":"strong@x.ci","role":"GPF","password":"Motdepasse2026"}'); chk $c 201 "strong password accepted"
+c=$(curl -s -o /dev/null -w '%{http_code}' -X POST $B/users -H "Authorization: Bearer $ADM" -H 'Content-Type: application/json' -d '{"fullName":"Strong","email":"strong@x.ci","role":"GPF","password":"Motdepasse2026!"}'); chk $c 201 "strong password accepted"
 
 # self-service password change
 c=$(curl -s -o /dev/null -w '%{http_code}' -X POST $B/me/password -H "Authorization: Bearer $GPF" -H 'Content-Type: application/json' -d '{"current":"wrong","next":"Motdepasse2026"}'); chk $c 401 "password change requires the current password"
