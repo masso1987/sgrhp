@@ -6270,7 +6270,7 @@ function winLicForm(lid){
     <div><label>Employés actifs max.</label><input id="wlEmp" type="number" min="1" value="${l?l.maxEmployees:50}"></div><div><label>Utilisateurs max.</label><input id="wlUsr" type="number" min="1" value="${l?l.maxUsers:5}"></div>
     <div><label>Postes (activations) max.</label><input id="wlAct" type="number" min="1" value="${l?l.maxActivations:2}"></div><div><label>Expire le</label><input id="wlExp" type="date" value="${exp}"></div></div>
     <label style="margin-top:8px">Modules (RH et Carrière toujours inclus)</label>
-    <div>${mods.map(k=>`<label class="chk"><input type="checkbox" data-wm="${k}" ${l&&(l.modules||[]).includes(k)?"checked":""}><span>${MODULE_LABELS[k]}</span></label>`).join("")}</div>
+    <div>${mods.map(k=>`<label class="chk"><input type="checkbox" data-wm="${k}" ${!l||(l.modules||[]).includes(k)?"checked":""}><span>${MODULE_LABELS[k]}</span></label>`).join("")}</div>
     <label>Notes internes</label><textarea id="wlNotes" rows="2">${esc(l&&l.notes||"")}</textarea>
     <div class="note-inline">Une modification (modules, limites, date) est prise en compte par l'installation à son prochain contrôle en ligne.</div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn ghost sm" onclick="this.closest('.modal-bg').remove()">Annuler</button>
