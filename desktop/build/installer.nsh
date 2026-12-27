@@ -1,6 +1,9 @@
 ; MBOKA Mon RH — étapes propres à l'installateur (incluses par electron-builder).
 ; Les données vivent dans $APPDATA (contexte « all » = C:\ProgramData)\MBOKA Mon RH, jamais dans le dossier d'installation.
 
+; Contrat de licence : une case « J'accepte » à cocher ; le bouton Suivant reste grisé tant qu'elle ne l'est pas.
+!define MUI_LICENSEPAGE_CHECKBOX
+
 !macro customInstall
   SetShellVarContext all
   CreateDirectory "$APPDATA\MBOKA Mon RH"
