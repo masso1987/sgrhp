@@ -77,7 +77,8 @@ function router() {
       terms: s.terms ? { maxEmployees: s.terms.maxEmployees, maxUsers: s.terms.maxUsers, modules: s.terms.modules } : null,
       pendingKey: s.licence && !s.lid ? { lid: s.licence.lid, holder: s.licence.holder } : null },
       setupDone: setupDone(), company: t ? { name: t.name, niu: t.niu } : null, version: cfg.VERSION, server: cfg.LICENCE_SERVER,
-      lastCheckin: lic.lastCheckinInfo(), usage: { employees: activeEmployees(), users: activeUsers() }, storage: require("../store").BACKEND });
+      lastCheckin: lic.lastCheckinInfo(), usage: { employees: activeEmployees(), users: activeUsers() }, storage: require("../store").BACKEND,
+      lan: require("./lan").status() });
   });
   // Écran « Base de données » : le lanceur vérifie ici la session avant tout changement (libre avant la 1re configuration).
   r.get("/storage-auth", (req, res, next) => setupDone() ? adminOnly(req, res, next) : next(),
