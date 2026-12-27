@@ -45,6 +45,7 @@ fs.mkdirSync(STAGE, { recursive: true });
 const skip = (src) => /\.test\.js$|[\\/]\.git|\.bak$|[\\/]node_modules([\\/]|$)/.test(src);
 for (const d of ["src", "db", "public", "templates"]) fs.cpSync(path.join(REPO, d), path.join(STAGE, d), { recursive: true, filter: (s) => !skip(s) });
 fs.copyFileSync(path.join(HERE, "main.js"), path.join(STAGE, "main.js"));
+fs.copyFileSync(path.join(HERE, "preload.js"), path.join(STAGE, "preload.js"));   // reste en JavaScript (chargé dans la page, bac à sable)
 fs.copyFileSync(path.join(HERE, "build", "icon.png"), path.join(STAGE, "desktop-icon.png"));
 fs.writeFileSync(path.join(STAGE, "src", "desktop", "build-config.json"),
   JSON.stringify({ publicKey, licenceServer: SERVER, version: VERSION, builtAt: new Date().toISOString() }, null, 1));

@@ -9,7 +9,7 @@ une licence signée par Mboka Tech.
 | Élément | Détail |
 |---|---|
 | Programme | `C:\Program Files\MBOKA Mon RH` (installation pour tous les utilisateurs du poste, droits administrateur demandés) |
-| Données | `C:\ProgramData\MBOKA Mon RH` : `data\` (base JSON + clé de chiffrement), `uploads\`, `sauvegardes\`, `journaux\`, `licence.json` — jamais dans le dossier du programme |
+| Données | `C:\ProgramData\MBOKA Mon RH` : `data\` (base JSON + clé de chiffrement), `stockage.json` (choix de la base), `uploads\`, `sauvegardes\`, `journaux\`, `licence.json` — jamais dans le dossier du programme |
 | Raccourcis | menu Démarrer + bureau |
 | Contrat | contrat de licence (EULA) affiché et à accepter : `build/eula.txt` — **projet à faire relire par un juriste** |
 | Désinstallation | demande s'il faut effacer les données (par défaut : non, avec double confirmation). Une mise à jour ne touche jamais aux données |
@@ -28,6 +28,85 @@ une licence signée par Mboka Tech.
 Menu **Fichier** : sauvegarder maintenant, restaurer une sauvegarde, ouvrir le dossier des sauvegardes.
 Menu **Aide > Licence** : état, contrôle immédiat, changer de clé, libérer le poste, bulletins de taux,
 adresse du relais mobile.
+
+## Base de données : fichier local ou SQL Server
+
+Par défaut, les données sont dans un fichier sur ce PC (`data\db.json`). On peut choisir à la place
+**Microsoft SQL Server** : menu **Fichier › Base de données…** (ou le lien « changer » sur l'écran de
+première configuration). Après la première configuration, seul un administrateur connecté peut changer de base.
+
+### Prérequis
+
+- SQL Server **2016 ou plus récent** (2019, 2022 conseillés). **SQL Server Express** (gratuit) suffit :
+  limite de **10 Go par base** (données uniquement ; les pièces jointes restent dans `uploads\` sur le PC),
+  1 processeur (4 cœurs) et 1,4 Go de mémoire pour le moteur. Largement assez pour quelques milliers d'employés.
+- Connexion TCP/IP activée : *Gestionnaire de configuration SQL Server › Configuration du réseau SQL Server ›
+  Protocoles › TCP/IP : Activé*, puis redémarrer le service SQL Server.
+- Instance nommée (ex. `SQLEXPRESS`) : démarrer le service **SQL Server Browser**, ou fixer un port TCP
+  (ex. 1433) et le saisir dans « Port » en laissant « Instance » vide. Ouvrir ce port dans le pare-feu si
+  SQL Server est sur un autre PC.
+- Un compte avec le droit de créer la base (ou une base vide déjà créée par l'administrateur SQL, avec le
+  rôle `db_owner` pour le compte de MBOKA Mon RH).
+
+### Mise en place
+
+1. **Fichier › Base de données…** → choisir **SQL Server**.
+2. Renseigner : serveur (`localhost`, nom du PC ou adresse IP), instance (`SQLEXPRESS`) ou port, nom de la
+   base (créée si elle n'existe pas), authentification :
+   - **Connexion SQL Server** : identifiant + mot de passe d'une connexion SQL (mode d'authentification
+     « mixte » à activer dans SSMS) ;
+   - **Compte Windows** : domaine (ou nom du PC), utilisateur et mot de passe Windows (NTLM). L'authentification
+     Windows « intégrée » sans mot de passe n'est pas prise en charge dans cette version.
+   - « Chiffrer la connexion » (conseillé) et « Accepter le certificat du serveur » (nécessaire avec le
+     certificat auto-signé d'une installation Express standard).
+3. **Tester la connexion** : version, édition, base existante ou à créer, données déjà présentes.
+4. Si la base est vide et que ce PC a déjà des données, cocher **Transférer les données actuelles** :
+   elles sont copiées puis relues et comparées collection par collection. Le fichier local n'est **jamais**
+   modifié ni supprimé. Une base qui contient déjà des données MBOKA n'est jamais écrasée : elles sont utilisées.
+5. **Enregistrer et redémarrer** : une sauvegarde est faite, puis l'application redémarre sur SQL Server.
+
+Le mot de passe est **chiffré par Windows** (DPAPI, via `safeStorage` d'Electron) dans
+`C:\ProgramData\MBOKA Mon RH\stockage.json` ; il n'est lisible que par le compte Windows qui l'a enregistré
+(un autre utilisateur du PC doit le ressaisir). Il n'est jamais dans le dépôt ni dans les sauvegardes.
+
+Si SQL Server est injoignable au démarrage, l'application propose : *Réessayer*, *Modifier la connexion*
+ou *Quitter*. Revenir au fichier local (même écran) recopie le contenu de SQL Server dans le fichier local
+(l'ancien fichier est d'abord sauvegardé) ; la base SQL Server n'est pas modifiée.
+
+Hors version Windows (serveur, essais) : variable `MSSQL_CONNECTION` (JSON :
+`{"server":"localhost","instance":"SQLEXPRESS","database":"MbokaMonRH","auth":"sql","user":"…","password":"…"}`)
+ou `MSSQL_CONFIG_FILE` (chemin d'un fichier JSON). Transfert en ligne de commande :
+`node db/migrate-mssql.js chemin\db.json` (fichier → SQL Server) et
+`node db/migrate-mssql.js --export export.json` (SQL Server → fichier).
+
+### Sauvegardes avec SQL Server
+
+- Les sauvegardes de l'application (automatique chaque jour, **Fichier › Sauvegarder maintenant**, avant
+  chaque mise à jour ou changement de base) continuent de fonctionner : elles contiennent un **export complet**
+  de la base (`data\db.json`, même format qu'en mode fichier), la clé de chiffrement des secrets et `uploads\`.
+  **Restaurer une sauvegarde** remplace le contenu de la base SQL Server par celui de la sauvegarde (après une
+  sauvegarde « avant-restauration »).
+- En plus, faire des **sauvegardes natives SQL Server** (fichiers `.bak`) — SQL Server Express n'a pas
+  d'Agent SQL, on planifie donc avec le Planificateur de tâches Windows :
+  ```bat
+  sqlcmd -S .\SQLEXPRESS -E -Q "BACKUP DATABASE [MbokaMonRH] TO DISK = N'D:\Sauvegardes\MbokaMonRH.bak' WITH INIT, CHECKSUM"
+  ```
+  (Éditions Standard/Enterprise : ajouter `, COMPRESSION` ; non disponible en Express.) Restauration :
+  SSMS › Bases de données › Restaurer, **application fermée**. Copier les `.bak` hors du PC.
+- Le dossier `uploads\` (pièces jointes, PDF générés) reste sur le PC dans les deux modes : il est dans les
+  sauvegardes de l'application, pas dans SQL Server.
+
+### Fonctionnement et limites
+
+- L'application garde ses données en mémoire et les écrit dans une table `dbo.mboka_store` (une ligne par
+  enregistrement, document JSON) : seules les lignes modifiées sont envoyées, dans une transaction.
+  Ce n'est pas un schéma relationnel destiné à être modifié à la main : ne pas éditer les tables dans SSMS
+  pendant que l'application est ouverte.
+- **Un seul poste à la fois** par base : un verrou (`dbo.mboka_lease`) empêche un 2e PC d'ouvrir la même base
+  et d'écraser les données du premier. Le travail à plusieurs PC passera par un poste « serveur » sur le réseau
+  local (évolution prévue), SQL Server restant la base de ce poste.
+- Le chargement initial lit toute la base : avec une base de plusieurs Go, le démarrage prend plus de temps.
+- La console système (super-administrateur, version en ligne) n'a pas d'éditeur SQL pour SQL Server.
 
 ## Licence
 
@@ -119,7 +198,7 @@ et les mises à jour ne sont acceptées que si elles sont signées par « Mboka 
 - E-mails (notifications, mots de passe oubliés) et notifications push Firebase : Internet nécessaire.
 - Les données et les sauvegardes automatiques sont **sur ce PC** : copier régulièrement le dossier
   `sauvegardes` ailleurs ou activer la sauvegarde en ligne.
-- Stockage : fichier JSON. SQL Server 2019 viendra dans une version suivante (adaptateur + outil de migration).
+- Stockage : fichier local ou SQL Server 2016+ (voir « Base de données »), un seul poste par base.
 - Les classeurs Excel produits avec SheetJS portent la mention de licence dans leurs propriétés de fichier
   (pas de pied de page, non pris en charge par cette bibliothèque) ; les documents Word (modèles DOCX) ne
   portent pas la mention.

@@ -21,6 +21,7 @@
     <div class="row"><div><label for="adminPassword">Mot de passe *</label><input id="adminPassword" type="password" autocomplete="new-password"></div>
       <div><label for="adminPassword2">Confirmer *</label><input id="adminPassword2" type="password" autocomplete="new-password"></div></div>
     <p class="small">8 caractères minimum, avec une majuscule, une minuscule, un chiffre et un caractère spécial. Notez-le : il n'existe pas de compte de secours.</p>
+    <p class="small" id="dbline">Base de données : <b id="dbmode">Fichier local</b> — <a href="/desktop/stockage.html">changer (SQL Server)</a></p>
     <button id="go">Créer la société</button>
     <div id="msg"></div>
   </div>
@@ -30,6 +31,8 @@ api("/state").then(s => {
   if (s.setupDone) return location.href = "/";
   if (!s.licence.lid) return location.href = "/desktop/licence.html";
   $("name").value = s.licence.holder; $("niu").value = s.licence.niu;
+  if (s.storage === "mssql") $("dbmode").textContent = "SQL Server";
+  if (!window.mbokaStockage) $("dbline").remove();
 });
 const F = ["legalForm", "rccm", "cnpsEmployer", "sector", "hqAddress", "hqCity", "bp", "phone", "email", "legalRep", "legalRepTitle", "adminName", "adminEmail", "adminPassword", "adminPassword2"];
 $("go").onclick = (e) => busy(e.target, async () => {

@@ -182,6 +182,19 @@ const login = async () => { const r = await api(null, "POST", "/login", { email:
     assert.strictEqual(sha(jsonFile), before);
   });
 
+  await t("restauration d'une sauvegarde (export) dans SQL Server : état exact de la sauvegarde", async () => {
+    const ms = fresh("it-rest");
+    const { restoreJsonToMssql, compare } = require("../db/migrate-mssql");
+    const out = path.join(WORK, "export.json");                     // sauvegarde prise à l'étape précédente
+    const ms2 = fresh("it-chg"); await ms2.init({ config: CFG });   // modification après la sauvegarde
+    const cur = {}; await ms2.load(cur); cur.payRuns = []; cur.audit.push({ id: "apres-sauvegarde" }); await ms2.save(cur); await ms2.close();
+    fresh("it-rest");
+    await restoreJsonToMssql(CFG, out);
+    const back = await ms.exportSnapshot(CFG);
+    assert.deepStrictEqual(compare(JSON.parse(fs.readFileSync(out, "utf8")), back), []);
+    assert.ok(back.payRuns.some(r => r.id === runId));
+  });
+
   if (srv) await stopServer(srv);
   console.log(`\n${pass} passed, ${fail} failed  (bases créées : ${CFG.database}, ${RT.database} — non supprimées)`);
   process.exit(fail ? 1 : 0);
