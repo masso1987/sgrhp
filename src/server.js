@@ -176,7 +176,7 @@ app.post("/api/eval/:token", evalLimiter, express.json({ limit: "1mb" }), (req, 
 app.get("/health", (req, res) => {
   const store = require("./store");
   res.json({ status: store.lastError ? "degraded" : "ok",
-    storage: store.USE_PG ? "postgres" : "json",
+    storage: store.BACKEND,
     error: store.lastError || undefined, uptime: Math.round(process.uptime()) });
 });
 
@@ -317,6 +317,11 @@ const PORT = process.env.PORT || 4000;
   try { require("./chat").attach(server); } catch (e) { console.warn("[chat] non attaché:", e.message); }
   if (!DESKTOP) try { require("./relay").attach(server); } catch (e) { console.warn("[relay] non attaché:", e.message); }
   // HOST : la version Windows n'écoute que sur 127.0.0.1 (ce poste seulement).
+  // SQL Server : à l'arrêt, on termine les écritures en attente et on libère le verrou du poste.
+  const shutdown = async () => { try { await require("./store").closeStorage(); } catch (e) { console.error("[store] fermeture :", e.message); } process.exit(0); };
+  if (require("./store").USE_MSSQL) { process.once("SIGTERM", shutdown); process.once("SIGINT", shutdown); }
+  // Version Windows : le lanceur Electron demande un arrêt propre par message (utilityProcess).
+  if (process.parentPort) process.parentPort.on("message", (m) => { if (m && m.data && m.data.type === "shutdown") shutdown(); });
   server.listen(PORT, process.env.HOST || undefined, () => {
     if (DESKTOP) require("./desktop").boot(Number(PORT));
     console.log(`SGRHP running on http://localhost:${PORT} - storage: ${info.backend} - chat WS /ws`);
@@ -324,7 +329,7 @@ const PORT = process.env.PORT || 4000;
 })().catch(e => {
   console.error("\n=== SGRHP startup failed ===");
   console.error("Reason :", e.message);
-  console.error("Storage:", process.env.DATABASE_URL ? "postgres" : "json file");
+  console.error("Storage:", require("./store").BACKEND);
   if (e.code) console.error("Code   :", e.code);
   console.error(e.stack);
   console.error("Check DATABASE_URL / JWT_SECRET in .env, then: docker compose up -d --build");

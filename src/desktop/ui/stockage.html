@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Base de données — MBOKA Mon RH</title>
+<!-- Chemins relatifs : la page est aussi ouverte hors serveur (SQL Server injoignable au démarrage). -->
+<link rel="stylesheet" href="desktop.css"><script src="common.js"></script>
+<style>.choice{display:flex;gap:12px;margin:8px 0 4px}.choice label{flex:1;display:flex;gap:8px;align-items:flex-start;border:1px solid #d1d5db;border-radius:10px;padding:12px;font-weight:400;cursor:pointer;margin:0}
+.choice input{width:auto;margin-top:3px}.choice b{display:block}.chk{display:flex;gap:8px;align-items:center;font-weight:400}.chk input{width:auto}
+#sql[hidden],#domainRow[hidden],#transferRow[hidden]{display:none}.box{background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;font-size:13px;margin-top:12px}</style></head>
+<body><div class="wrap">
+  <div class="logo">MBOKA Mon RH</div>
+  <div class="card">
+    <h1>Base de données</h1>
+    <p class="sub" id="current">Chargement…</p>
+    <div id="blocked"></div>
+    <div id="form" hidden>
+      <div class="choice">
+        <label><input type="radio" name="mode" value="file"><span><b>Fichier local</b><span class="small">Données dans le dossier de ce poste (C:\ProgramData\MBOKA Mon RH). Simple, aucune installation.</span></span></label>
+        <label><input type="radio" name="mode" value="mssql"><span><b>SQL Server</b><span class="small">Microsoft SQL Server 2016 ou plus récent (Express gratuit : 10 Go par base).</span></span></label>
+      </div>
+      <div id="sql" hidden>
+        <h2>Connexion SQL Server</h2>
+        <div class="row"><div><label for="server">Serveur *</label><input id="server" placeholder="localhost ou NOM-DU-PC ou 192.168.1.10"></div>
+          <div><label for="instance">Instance</label><input id="instance" placeholder="SQLEXPRESS (vide = instance par défaut)"></div></div>
+        <div class="row"><div><label for="port">Port (si pas d'instance)</label><input id="port" type="number" placeholder="1433"></div>
+          <div><label for="database">Base *</label><input id="database" value="MbokaMonRH"></div></div>
+        <label for="auth">Authentification</label>
+        <select id="auth"><option value="sql">Connexion SQL Server (identifiant + mot de passe)</option><option value="windows">Compte Windows (domaine + utilisateur + mot de passe)</option></select>
+        <div class="row" id="domainRow" hidden><div><label for="domain">Domaine Windows</label><input id="domain" placeholder="BUREAU ou nom du PC"></div><div></div></div>
+        <div class="row"><div><label for="user">Utilisateur *</label><input id="user" autocomplete="off"></div>
+          <div><label for="password">Mot de passe</label><input id="password" type="password" autocomplete="new-password"></div></div>
+        <p class="small" id="pwhint"></p>
+        <label class="chk"><input type="checkbox" id="encrypt" checked> Chiffrer la connexion (recommandé)</label>
+        <label class="chk"><input type="checkbox" id="trust" checked> Accepter le certificat du serveur (certificat auto-signé de SQL Server Express)</label>
+        <button class="sec" id="test">Tester la connexion</button>
+        <div id="testres"></div>
+        <div id="transferRow" hidden class="box"><label class="chk"><input type="checkbox" id="transfer" checked> Transférer les données actuelles de ce poste vers SQL Server</label>
+          <span class="small" id="transferInfo"></span></div>
+      </div>
+      <div class="box small">Avant tout changement, une sauvegarde est enregistrée. Le mot de passe est chiffré par Windows sur ce poste ; il n'est jamais envoyé ailleurs que vers SQL Server.</div>
+      <button id="save">Enregistrer et redémarrer</button> <a href="/" id="back" style="margin-left:12px">Retour à l'application</a>
+      <div id="msg"></div>
+    </div>
+  </div>
+</div>
+<script>
+const R = /[?&]recovery=1/.test(location.search);
+const S = window.mbokaStockage;
+const tok = () => { try { return token(); } catch (e) { return null; } };
+const F = ["server", "instance", "port", "database", "auth", "domain", "user"];
+const mode = () => (document.querySelector("input[name=mode]:checked") || {}).value;
+let lastTest = null, state = null;
+function refresh() {
+  $("sql").hidden = mode() !== "mssql";
+  $("domainRow").hidden = $("auth").value !== "windows";
+}
+function cfg() {
+  const c = {}; F.forEach(k => c[k] = $(k).value.trim());
+  c.encrypt = $("encrypt").checked; c.trustServerCertificate = $("trust").checked; c.password = $("password").value;
+  if (c.auth !== "windows") delete c.domain;
+  return c;
+}
+document.querySelectorAll("input[name=mode]").forEach(r => r.onchange = refresh);
+$("auth").onchange = refresh;
+F.concat(["password"]).forEach(k => $(k).addEventListener("input", () => { lastTest = null; $("transferRow").hidden = true; }));
+if (R) $("back").remove();
+
+(async () => {
+  if (!S) { $("current").textContent = ""; $("blocked").innerHTML = '<div class="err">Ce réglage est disponible uniquement dans l\'application Windows MBOKA Mon RH.</div>'; return; }
+  const s = await S.get(tok());
+  if (!s.ok) { $("current").textContent = ""; $("blocked").innerHTML = `<div class="err">${esc(s.error)}</div><p class="small">Connectez-vous avec un compte administrateur, puis revenez ici par le menu Fichier › Base de données…</p><a href="/">Se connecter</a>`; return; }
+  state = s;
+  $("current").innerHTML = (R ? '<span class="tag r">SQL Server injoignable au démarrage</span> ' : "") + "Actuellement : <b>" + esc(s.label) + "</b>";
+  document.querySelector(`input[name=mode][value=${s.mode}]`).checked = true;
+  const m = s.mssql || {};
+  F.forEach(k => { if (m[k] != null) $(k).value = m[k]; });
+  if (m.encrypt === false) $("encrypt").checked = false;
+  if (m.trustServerCertificate === false) $("trust").checked = false;
+  $("pwhint").textContent = s.hasPassword ? "Laisser vide pour garder le mot de passe enregistré." : "";
+  if (!s.encryption) $("msg").innerHTML = '<div class="err">Chiffrement Windows indisponible : SQL Server ne peut pas être configuré sur ce poste.</div>';
+  $("form").hidden = false; refresh();
+})();
+
+$("test").onclick = (e) => busy(e.target, async () => {
+  $("testres").innerHTML = '<p class="small">Connexion…</p>';
+  const r = await S.test(tok(), cfg());
+  lastTest = r.ok ? r : null;
+  if (!r.ok) { $("testres").innerHTML = `<div class="err">Échec : ${esc(r.error)}</div>`; $("transferRow").hidden = true; return; }
+  const db = r.databaseExists ? (r.rows ? `base existante, ${r.rows} enregistrement(s) MBOKA` : "base existante, sans données MBOKA") : "la base sera créée";
+  $("testres").innerHTML = `<div class="${r.supported && !r.usedBy ? "ok" : "err"}">Connexion réussie en ${r.ms} ms — SQL Server ${esc(r.version)} (${esc(r.edition)}) — ${db}.` +
+    (r.supported ? "" : "<br>Version trop ancienne : SQL Server 2016 minimum.") + (r.usedBy ? `<br>Cette base est actuellement utilisée par le poste « ${esc(r.usedBy)} ».` : "") + "</div>";
+  const canTransfer = !r.rows && r.local;
+  $("transferRow").hidden = !canTransfer;
+  if (canTransfer) $("transferInfo").textContent = ` (${r.local.employees} employé(s), ${r.local.users} utilisateur(s) ; le fichier local reste intact)`;
+});
+
+$("save").onclick = (e) => busy(e.target, async () => {
+  $("msg").innerHTML = "";
+  if (mode() === "mssql" && !lastTest) return $("msg").innerHTML = '<div class="err">Testez d\'abord la connexion.</div>';
+  const c = cfg(); const password = c.password; delete c.password;
+  const r = await S.apply(tok(), { mode: mode(), mssql: c, password, transfer: !$("transferRow").hidden && $("transfer").checked });
+  if (r.canceled) return;
+  if (r.unchanged) return $("msg").innerHTML = '<div class="ok">Aucun changement.</div>';
+  if (!r.ok) return $("msg").innerHTML = `<div class="err">${esc(r.error)}</div>`;
+  $("msg").innerHTML = '<div class="ok">Enregistré. Redémarrage de l\'application…</div>';
+});
+</script></body></html>

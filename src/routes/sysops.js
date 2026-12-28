@@ -258,6 +258,11 @@ async function pgPing() {
   const t0 = Date.now(); await pool.query("SELECT 1"); return Date.now() - t0;
 }
 async function dbHealth() {
+  if (store.USE_MSSQL) {
+    try { const h = await require("../../db/mssql").health();
+      return { backend: "mssql", ok: !store.lastError, ...h, persistence: store.persistence || null, lastError: store.lastError || null, warnings: store.lastError ? ["Dernière écriture en échec : " + store.lastError] : [] }; }
+    catch (e) { return { backend: "mssql", ok: false, error: e.message, lastError: store.lastError || null }; }
+  }
   if (!store.USE_PG) {
     const f = path.join(require("../paths").DATA_DIR, "db.json");
     let st = null; try { st = fs.statSync(f); } catch (e) {}
@@ -394,6 +399,9 @@ async function services() {
   if (store.USE_PG) {
     try { const ms = await pgPing(); list.push({ key: "database", label: "PostgreSQL", state: store.lastError ? "degraded" : "up", detail: `ping ${ms} ms${store.lastError ? " · dernière écriture en échec" : ""}`, actions: ["reconnect", "resave"] }); }
     catch (e) { list.push({ key: "database", label: "PostgreSQL", state: "down", detail: e.message, actions: ["reconnect"] }); }
+  } else if (store.USE_MSSQL) {
+    try { const h = await require("../../db/mssql").health(); list.push({ key: "database", label: "SQL Server", state: store.lastError ? "degraded" : "up", detail: `${h.target} · ping ${h.pingMs} ms${store.lastError ? " · dernière écriture en échec" : ""}`, actions: ["resave"] }); }
+    catch (e) { list.push({ key: "database", label: "SQL Server", state: "down", detail: e.message, actions: [] }); }
   } else list.push({ key: "database", label: "Stockage fichier JSON", state: store.lastError ? "degraded" : "up", detail: "data/db.json", actions: ["resave"] });
   const p = store.persistence;
   if (p) list.push({ key: "persistence", label: "Persistance (auto-contrôle)", state: p.ok ? "up" : "degraded", detail: p.ok ? "toutes les collections persistées" : ((p.warnings || []).length + " collection(s) non persistée(s)"), actions: ["verify"] });
@@ -420,7 +428,7 @@ router.use(allow("SADM"));
 router.get("/overview", async (req, res) => {
   const mem = process.memoryUsage();
   const d = disks();
-  let dbs = { backend: store.USE_PG ? "postgres" : "json", ok: !store.lastError };
+  let dbs = { backend: store.BACKEND, ok: !store.lastError };
   try { if (store.USE_PG) dbs.pingMs = await pgPing(); } catch (e) { dbs.ok = false; dbs.error = e.message; }
   const worstDisk = d.filter(x => !x.error).sort((a, b) => b.usedPct - a.usedPct)[0];
   res.json({
@@ -438,7 +446,7 @@ router.get("/app", (req, res) => {
   let chat = null; try { chat = require("../chat").stats(); } catch (e) {}
   res.json({
     build: req.app.locals.build || null, node: process.version, pid: process.pid, uptime: Math.round(process.uptime()),
-    env: process.env.NODE_ENV || "development", storage: store.USE_PG ? "postgres" : "json",
+    env: process.env.NODE_ENV || "development", storage: store.BACKEND,
     memory: { rss: mem.rss, heapUsed: mem.heapUsed, heapTotal: mem.heapTotal, external: mem.external, arrayBuffers: mem.arrayBuffers },
     cpuPct, loopLagMs: loopLag, loopLagMaxMs: Math.round(loopLagMax),
     host: { hostname: os.hostname(), platform: `${os.type()} ${os.release()} (${os.arch()})`, cpus: os.cpus().length, cpuModel: (os.cpus()[0] || {}).model, load: os.loadavg(), totalMem: os.totalmem(), freeMem: os.freemem(), uptime: Math.round(os.uptime()), container: fs.existsSync("/.dockerenv") },

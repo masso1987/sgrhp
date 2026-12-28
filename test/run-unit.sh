@@ -17,7 +17,8 @@ src/payroll/inosHours.test.js \
 src/payroll/inosImport.test.js \
 src/payroll/cmHolidays.test.js \
 src/security.test.js \
-src/desktop/licence.test.js"
+src/desktop/licence.test.js \
+test/test_mssql_adapter.js"
 
 fails=0
 for u in $UNITS; do
