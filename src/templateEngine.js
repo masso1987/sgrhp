@@ -14,7 +14,7 @@ const { db } = require("./store");
 const TPL_DIR = path.join(__dirname, "..", "templates");
 // Répertoire INSCRIPTIBLE pour les modèles téléversés (le dossier bundlé /app/templates
 // est monté en lecture seule dans Docker). On écrit dans le volume persistant "uploads".
-const TPL_WRITE_DIR = process.env.TEMPLATES_DIR || path.join(__dirname, "..", "uploads", "templates");
+const TPL_WRITE_DIR = process.env.TEMPLATES_DIR || path.join(require("./paths").UPLOADS_DIR, "templates");
 try { fs.mkdirSync(TPL_WRITE_DIR, { recursive: true }); } catch (e) {}
 /** Chemin d'un modèle : priorité au dossier inscriptible, sinon dossier bundlé (seed). */
 function tplPath(storedAs) {
@@ -205,7 +205,7 @@ function render(templateId, data, outName) {
   const formatted = {};
   for (const [k, v] of Object.entries(data)) formatted[k] = fmtValue(v, tpl.dateFormat);
   doc.render(formatted);
-  const outDir = path.join(__dirname, "..", "uploads", "generated");
+  const outDir = path.join(require("./paths").UPLOADS_DIR, "generated");
   fs.mkdirSync(outDir, { recursive: true });
   const fname = `${outName}.docx`;
   fs.writeFileSync(path.join(outDir, fname), doc.getZip().generate({ type: "nodebuffer" }));

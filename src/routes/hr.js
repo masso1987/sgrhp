@@ -13,7 +13,7 @@ const { audit } = require("../audit");
 const notify = require("../notify");
 const path = require("path");
 const multer = require("multer");
-const DEC_DIR = path.join(__dirname, "..", "..", "uploads", "decisions");
+const DEC_DIR = path.join(require("../paths").UPLOADS_DIR, "decisions");
 require("fs").mkdirSync(DEC_DIR, { recursive: true });
 const decUpload = multer({ storage: multer.diskStorage({ destination: DEC_DIR,
   filename: (q, f, cb) => cb(null, `${Date.now()}-${f.originalname.replace(/[^\w.\-]/g, "_")}`) }),
@@ -262,7 +262,7 @@ router.post("/expiring/remind", allow("CD", "RJ", "ADM"), (req, res) => res.json
 
 /* ============================ AVI + Lettre de fin de contrat ============================ */
 const wf = require("../workflow");
-const AVI_DIR = path.join(__dirname, "..", "..", "uploads", "avi");
+const AVI_DIR = path.join(require("../paths").UPLOADS_DIR, "avi");
 require("fs").mkdirSync(AVI_DIR, { recursive: true });
 const aviUpload = multer({ storage: multer.diskStorage({ destination: AVI_DIR,
   filename: (q, f, cb) => cb(null, `${Date.now()}-${(f.originalname||"lettre").replace(/[^\w.\-]/g, "_")}`) }),

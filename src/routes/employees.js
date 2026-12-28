@@ -17,7 +17,7 @@ function removeFromAllSites(empId, tenantId) {
 
 const upload = multer({
   storage: multer.diskStorage({
-    destination: path.join(__dirname, "..", "..", "uploads"),
+    destination: path.join(require("../paths").UPLOADS_DIR),
     filename: (req, file, cb) => cb(null, `${Date.now()}-${file.originalname.replace(/[^\w.\-]/g, "_")}`),
   }),
   limits: { fileSize: 10 * 1024 * 1024 },
@@ -238,7 +238,7 @@ router.get("/:id/files/:fileId/download", allow("GPF", "CD", "RJ", "ADM"), (req,
   const f = mine(db.files, req).find(x => x.id === req.params.fileId && x.employeeId === req.params.id);
   if (!f) return res.status(404).json({ error: "Not found" });
   audit(req.user, "DOWNLOADED", "DocFile", f.id, { fileName: f.fileName });
-  const _p = require("../safePath").inside(path.join(__dirname, "..", "..", "uploads"), f.storedAs); if (!_p) return res.status(404).json({ error: "Fichier introuvable" });
+  const _p = require("../safePath").inside(path.join(require("../paths").UPLOADS_DIR), f.storedAs); if (!_p) return res.status(404).json({ error: "Fichier introuvable" });
   res.download(_p, f.fileName);
 });
 

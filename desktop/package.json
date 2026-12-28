@@ -1,0 +1,14 @@
+{
+  "name": "mboka-monrh-desktop-build",
+  "private": true,
+  "description": "Fabrication de l'installateur Windows de MBOKA Mon RH (voir README.md)",
+  "scripts": {
+    "build": "node build.js",
+    "start": "node build.js --stage-only && electron .stage/app"
+  },
+  "devDependencies": {
+    "bytenode": "2.3.0",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  }
+}

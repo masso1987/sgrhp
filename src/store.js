@@ -4,10 +4,10 @@
  */
 const fs = require("fs");
 const path = require("path");
-const DIR = path.join(__dirname, "..", "data");
+const DIR = path.join(require("./paths").DATA_DIR);
 const FILE = path.join(DIR, "db.json");
 fs.mkdirSync(DIR, { recursive: true });
-fs.mkdirSync(path.join(__dirname, "..", "uploads"), { recursive: true });
+fs.mkdirSync(path.join(require("./paths").UPLOADS_DIR), { recursive: true });
 
 let db = { tenants: [], users: [], portfolios: [], docTypes: [], employees: [], files: [], documents: [], notifications: [], audit: [], seq: 1 };
 if (fs.existsSync(FILE)) db = JSON.parse(fs.readFileSync(FILE, "utf8"));

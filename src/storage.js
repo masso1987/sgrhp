@@ -15,7 +15,7 @@ function needDep(name) {
 
 /* ---------------- Local disk ---------------- */
 function localAdapter(cfg) {
-  const base = path.resolve(cfg.basePath || path.join(__dirname, "..", "data", "storage"));
+  const base = path.resolve(cfg.basePath || path.join(require("./paths").DATA_DIR, "storage"));
   // Une clé vient d'un enregistrement de sauvegarde (qu'une restauration a pu écrire) : elle ne doit
   // jamais sortir du dossier de stockage (« ../../proc/self/environ », « ../.masterkey »).
   const full = (key) => { const p = path.resolve(base, String(key || "").replace(/^\/+/, ""));

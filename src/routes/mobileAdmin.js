@@ -11,8 +11,8 @@ const { audit } = require("../audit");
 const { hash } = require("../auth");
 const path = require("path");
 const now = () => new Date().toISOString();
-const REQ_DIR = path.join(__dirname, "..", "..", "uploads", "requests");
-const ATT_DIR = path.join(__dirname, "..", "..", "uploads", "attendance");
+const REQ_DIR = path.join(require("../paths").UPLOADS_DIR, "requests");
+const ATT_DIR = path.join(require("../paths").UPLOADS_DIR, "attendance");
 
 /* ---- Work schedule (per portefeuille) + pointage treatment ---- */
 const DEFAULT_SCHEDULE = { startTime: "08:00", endTime: "17:30", breakMinutes: 90, dailyHours: 8, paysOvertime: false };

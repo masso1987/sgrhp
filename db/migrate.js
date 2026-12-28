@@ -12,7 +12,7 @@ const pg = require("./postgres");
     console.error("DATABASE_URL is required.");
     process.exit(1);
   }
-  const file = process.argv[2] || path.join(__dirname, "..", "data", "db.json");
+  const file = process.argv[2] || path.join(require("../src/paths").DATA_DIR, "db.json");
   if (!fs.existsSync(file)) {
     console.error(`No JSON store found at ${file}. Nothing to migrate.`);
     process.exit(1);

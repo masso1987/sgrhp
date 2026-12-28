@@ -12,7 +12,7 @@ const { allow } = require("../rbac");
 const { mine } = require("../store");
 const { audit } = require("../audit");
 
-const DIR = path.join(__dirname, "..", "..", "uploads", "fiches");
+const DIR = path.join(require("../paths").UPLOADS_DIR, "fiches");
 fs.mkdirSync(DIR, { recursive: true });
 const upload = multer({
   storage: multer.diskStorage({ destination: DIR,

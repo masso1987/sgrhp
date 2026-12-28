@@ -13,7 +13,7 @@ const path = require("path");
 const zlib = require("zlib");
 const { encryptBuffer, decryptBuffer } = require("./crypto");
 
-const UPLOADS = path.join(__dirname, "..", "uploads");
+const UPLOADS = path.join(require("./paths").UPLOADS_DIR);
 const MAGIC_PLAIN = 0x11, MAGIC_ENC = 0x12;
 const tid_ = (x) => (x && x.tenantId) || "t1";
 

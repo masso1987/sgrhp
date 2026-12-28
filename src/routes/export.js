@@ -34,7 +34,7 @@ router.get("/:id/export", allow("GPF", "CD", "RJ", "ADM"), (req, res) => {
   let photoDrawn = false;
   if (photo) {
     try {
-      const fp = path.join(__dirname, "..", "..", "uploads", photo.storedAs);
+      const fp = path.join(require("../paths").UPLOADS_DIR, photo.storedAs);
       if (fs.existsSync(fp)) { doc.image(fp, PX, PY, { fit: [PW, PH], align: "center", valign: "center" }); photoDrawn = true; }
     } catch (e) { photoDrawn = false; }
   }

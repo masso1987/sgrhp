@@ -11,7 +11,7 @@ const router = require("express").Router();
 const fs = require("fs");
 const path = require("path");
 
-const APK_PATH = process.env.APK_PATH || path.join(__dirname, "..", "..", "uploads", "apk", "app-release.apk");
+const APK_PATH = process.env.APK_PATH || path.join(require("../paths").UPLOADS_DIR, "apk", "app-release.apk");
 const APK_NAME = "MBOKA-Mon-RH.apk";
 const BRAND = "#1e3a5f", ACCENT = "#e8833a";
 

@@ -16,7 +16,7 @@ const { db, save, id } = require("./store");
 const { hash } = require("./auth");
 const { RUB_LABELS, PROFILE_POOL } = require("./demo.profiles");
 
-const UPLOADS = path.join(__dirname, "..", "uploads");
+const UPLOADS = path.join(require("./paths").UPLOADS_DIR);
 const ALL_MODULES = ["hr", "careers", "payroll", "accounting", "invoicing", "stock", "quality"];
 const MAX_DEMOS = Math.max(1, Number(process.env.DEMO_MAX) || 5); // nombre max de comptes demo actifs simultanement
 

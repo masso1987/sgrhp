@@ -12,7 +12,7 @@ const { audit } = require("../audit");
 const _path = require("path");
 const _fs = require("fs");
 let _multer; try { _multer = require("multer"); } catch (e) { _multer = null; }
-const SMQ_DIR = _path.join(__dirname, "..", "..", "uploads", "smq");
+const SMQ_DIR = _path.join(require("../paths").UPLOADS_DIR, "smq");
 try { _fs.mkdirSync(SMQ_DIR, { recursive: true }); } catch (e) {}
 const smqUpload = _multer ? _multer({ storage: _multer.diskStorage({ destination: SMQ_DIR, filename: (rq, file, cb) => cb(null, id("smqf") + _path.extname(file.originalname || "").slice(0, 8)) }), limits: { fileSize: 50 * 1024 * 1024 } }) : { single: () => (rq, rs, nx) => nx() };
 // Import Excel volumineux : upload multipart en mémoire (jusqu'à 50 Mo), évite la limite du corps JSON.

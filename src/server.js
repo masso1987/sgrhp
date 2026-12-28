@@ -43,6 +43,10 @@ app.use((req, res, next) => {
   next();
 });
 app.use(sysops.metrics);
+// Version Windows (MBOKA_DESKTOP=1, lancée par desktop/) : licence, première configuration, lecture seule.
+const DESKTOP = process.env.MBOKA_DESKTOP === "1";
+// Relais mobile des installations Windows (serveur en ligne seulement) : corps brut, donc avant express.json.
+if (!DESKTOP) app.use("/relay", require("./relay").httpHandler);
 app.use(express.json({ limit: "30mb" }));
 
 // Brute-force protection on authentication (§8.2)
@@ -59,6 +63,9 @@ const apiLimiter = RPM > 0
   : (req, res, next) => next();
 // Serve the SPA HTML with no-cache so nav/feature updates always load.
 app.use((req, res, next) => { if (req.path === "/" || req.path.endsWith(".html")) res.setHeader("Cache-Control", "no-cache"); next(); });
+if (DESKTOP) require("./desktop").mount(app);
+// Mises à jour de la version Windows (latest.yml + Setup.exe), déposées dans ce dossier lors d'une publication.
+if (!DESKTOP) app.use("/desktop/updates", express.static(process.env.DESKTOP_UPDATES_DIR || path.join(require("./paths").UPLOADS_DIR, "desktop-updates"), { index: false }));
 app.use(express.static(path.join(__dirname, "..", "public")));
 // Public Android APK download page (served from the persistent uploads volume).
 app.use(require("./routes/download"));
@@ -174,6 +181,8 @@ app.get("/health", (req, res) => {
 });
 
 app.use("/api", apiLimiter);
+// Licences Windows : activation / contrôle appelés par les installations (sans compte, preuve signée).
+if (!DESKTOP) app.use("/api/licence", require("./routes/licences").publicRouter);
 // Retour OAuth de Google Drive / Dropbox (le navigateur revient du fournisseur sans jeton MBOKA : route publique,
 // protégée par un « state » aléatoire à usage unique créé par un admin connecté).
 app.get("/api/backup/oauth/callback", (req, res) => require("./routes/backup").oauthCallback(req, res));
@@ -182,6 +191,7 @@ app.use("/api/v1", require("./routes/mobile"));
 app.use("/api", authenticate);
 // Journal d'audit : chaque écriture, téléchargement et refus d'accès est tracé (module, route, IP).
 app.use("/api", require("./audit").trail);
+if (!DESKTOP) app.use("/api/licences", require("./routes/licences").adminRouter);   // émission des licences Windows (SADM)
 app.get("/api/me", require("./auth").me);
 // Diagnostic de persistance (ADM/SADM) : confirme que toutes les collections sont bien enregistrées.
 app.get("/api/health/persistence", async (req, res) => {
@@ -298,15 +308,19 @@ const PORT = process.env.PORT || 4000;
 
 (async () => {
   const info = await initStorage();
-  seed();
+  if (!DESKTOP) seed();   // version Windows : ni comptes de démonstration ni super-administrateur
   require("./routes/settings").settings();   // materialise defaults
-  require("./seed").ensureReferentials();
+  if (!DESKTOP) require("./seed").ensureReferentials();
   require("./templateEngine").syncSeedTemplates();
   const http = require("http");
   const server = http.createServer(app);
   try { require("./chat").attach(server); } catch (e) { console.warn("[chat] non attaché:", e.message); }
-  server.listen(PORT, () =>
-    console.log(`SGRHP running on http://localhost:${PORT} - storage: ${info.backend} - chat WS /ws`));
+  if (!DESKTOP) try { require("./relay").attach(server); } catch (e) { console.warn("[relay] non attaché:", e.message); }
+  // HOST : la version Windows n'écoute que sur 127.0.0.1 (ce poste seulement).
+  server.listen(PORT, process.env.HOST || undefined, () => {
+    if (DESKTOP) require("./desktop").boot(Number(PORT));
+    console.log(`SGRHP running on http://localhost:${PORT} - storage: ${info.backend} - chat WS /ws`);
+  });
 })().catch(e => {
   console.error("\n=== SGRHP startup failed ===");
   console.error("Reason :", e.message);
