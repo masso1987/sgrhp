@@ -189,6 +189,8 @@ app.get("/api/backup/oauth/callback", (req, res) => require("./routes/backup").o
 // Mobile employee API (self-contained employee JWT auth) — mounted before the staff authenticate.
 app.use("/api/v1", require("./routes/mobile"));
 app.use("/api", authenticate);
+// Journal d'audit : chaque écriture, téléchargement et refus d'accès est tracé (module, route, IP).
+app.use("/api", require("./audit").trail);
 if (!DESKTOP) app.use("/api/licences", require("./routes/licences").adminRouter);   // émission des licences Windows (SADM)
 app.get("/api/me", require("./auth").me);
 // Diagnostic de persistance (ADM/SADM) : confirme que toutes les collections sont bien enregistrées.

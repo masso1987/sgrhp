@@ -2009,7 +2009,7 @@ function startAccessPolling() {
 function toggleSidebar(){var n=document.getElementById('nav'),b=document.getElementById('sbBackdrop');var o=n.classList.toggle('open');if(b)b.classList.toggle('show',o);}
 function closeSidebar(){var n=document.getElementById('nav'),b=document.getElementById('sbBackdrop');if(n)n.classList.remove('open');if(b)b.classList.remove('show');}
 function go(k, arg) {
-  if (window.CURRENT_VIEW !== k) phPage(k);
+  if (window.CURRENT_VIEW !== k) { phPage(k); auditBeacon(k); }
   window.CURRENT_VIEW = k;
   closeSidebar();
   applySectionColor(k);
@@ -2622,6 +2622,21 @@ const AUDIT_ACTIONS = {
   LOGIN_FAILED: { c:"red",   i:"", l:"Échec de connexion" },
   LOCKED:       { c:"red",   i:"", l:"Verrouillage" },
   EXPORTED_EMP: { c:"blue",  i:"", l:"Export" },
+  DELETED:      { c:"red",   i:"", l:"Suppression" },
+  DENIED:       { c:"red",   i:"", l:"Accès refusé" },
+  VIEWED:       { c:"gray",  i:"", l:"Écran consulté" },
+  POSTED:       { c:"green", i:"", l:"Comptabilisation" },
+  CLOSED:       { c:"amber", i:"", l:"Clôture" },
+  REOPENED:     { c:"amber", i:"", l:"Réouverture" },
+  SENT:         { c:"blue",  i:"", l:"Envoi" },
+  RESTORED:     { c:"amber", i:"", l:"Restauration" },
+  CANCELLED:    { c:"red",   i:"", l:"Annulation" },
+  ARCHIVED:     { c:"gray",  i:"", l:"Archivage" },
+  UNLOCKED:     { c:"amber", i:"", l:"Déverrouillage" },
+  CALCULATED:   { c:"blue",  i:"", l:"Calcul" },
+  RESET:        { c:"amber", i:"", l:"Réinitialisation" },
+  ROLE_CHANGED: { c:"amber", i:"", l:"Changement de rôle" },
+  STATUS:       { c:"gray",  i:"", l:"Changement de statut" },
 };
 function actionMeta(a){ return AUDIT_ACTIONS[a] || { c:"gray", i:"•", l:a }; }
 /* Turn a detail object into short, readable pills. */
@@ -2650,64 +2665,196 @@ function fmtWhen(iso){
   return { abs: iso.replace("T"," ").slice(0,16), rel };
 }
 
-let AUDIT_CACHE=[];
+/* Journal d'audit avancé : activité de chaque utilisateur, module par module.
+   Les filtres sont appliqués par le serveur (pas de limite aux 200 derniers événements). */
+const AUDIT_MODS = { gestion:"#0ea5e9", rh:"#8b5cf6", paie:"#10b981", pointage:"#14b8a6", facturation:"#f59e0b",
+  comptabilite:"#6366f1", stock:"#f97316", btp:"#a16207", qualite:"#ec4899", assurance:"#06b6d4",
+  messagerie:"#64748b", administration:"#475569", rapports:"#334155", connexion:"#22c55e", autre:"#94a3b8" };
+const AUDIT_OBJ = { employees:"Employé", Employee:"Employé", files:"Fichier", documents:"Document", Document:"Document",
+  portfolios:"Portefeuille", Portfolio:"Portefeuille", users:"Utilisateur", User:"Utilisateur", runs:"Traitement de paie",
+  PayRun:"Traitement de paie", payslips:"Bulletin", elements:"Éléments de paie", rubriques:"Rubrique", acomptes:"Acompte",
+  bordereaux:"Bordereau", entries:"Écriture", AcctEntry:"Écriture", accounts:"Compte", journals:"Journal",
+  invoices:"Facture", BillingInvoice:"Facture", sheets:"Annexe", BillingSheet:"Annexe", contracts:"Contrat",
+  products:"Produit", Screen:"Écran", settings:"Paramètres", Settings:"Paramètres", tenants:"Entreprise", Tenant:"Entreprise",
+  AuditLog:"Journal d'audit", attendance:"Pointage", sites:"Site", leave:"Congé", "leave-requests":"Congé",
+  InosTimesheet:"Pointage INOS", weeks:"Semaine de pointage" };
+const auditObj = (o) => AUDIT_OBJ[o] || o || "";
+let AUD = { tab: "activite", page: 1, facets: null, filters: {} };
+
 async function auditView() {
-  AUDIT_CACHE = await api("/audit");
-  const actions=[...new Set(AUDIT_CACHE.map(l=>l.action))].sort();
-  const users=[...new Set(AUDIT_CACHE.map(l=>l.userName).filter(Boolean))].sort();
-  const objs=[...new Set(AUDIT_CACHE.map(l=>l.objectType))].sort();
-  view.innerHTML = `<h1>Journal d'audit</h1>
-  <div class="panel" style="padding:12px">
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      <input id="aSearch" placeholder="Rechercher…" style="margin:0;max-width:220px" oninput="renderAudit()">
-      <select id="aAction" style="margin:0;max-width:180px" onchange="renderAudit()"><option value="">Toutes les actions</option>
-        ${actions.map(a=>`<option value="${a}">${t(actionMeta(a).l)}</option>`).join("")}</select>
-      <select id="aUser" style="margin:0;max-width:180px" onchange="renderAudit()"><option value="">Tous les utilisateurs</option>
-        ${users.map(u=>`<option>${u}</option>`).join("")}</select>
-      <select id="aObj" style="margin:0;max-width:160px" onchange="renderAudit()"><option value="">Tous les objets</option>
-        ${objs.map(o=>`<option>${o}</option>`).join("")}</select>
-      <input id="aFrom" type="date" style="margin:0" title="Depuis" onchange="renderAudit()">
-      <input id="aTo" type="date" style="margin:0" title="Jusqu'à" onchange="renderAudit()">
-      <button class="btn ghost sm" onclick="auditReset()">Réinitialiser</button>
-      <span class="right" id="aCount" style="color:var(--muted);font-size:12px"></span>
-    </div>
+  AUD = { tab: "activite", page: 1, facets: null, filters: {} };
+  const canLogins = ["ADM","SADM"].includes(ME && ME.role);
+  view.innerHTML = `<div class="adm-wrap"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <h1 style="margin-right:auto">Journal d'audit</h1>
+    ${canLogins?`<button class="btn ghost sm" onclick="go('logins')">Historique des connexions</button>`:""}
+    <button class="btn sm" onclick="auditExport()">Exporter (CSV)</button></div>
+  <div class="note" style="margin:4px 0 10px">Chaque création, modification, suppression, validation, téléchargement et accès refusé est enregistré automatiquement, avec le module, l'utilisateur et l'heure. Les écrans consultés sont aussi notés.</div>
+  <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap" id="aTabs">
+    ${[["activite","Activité"],["users","Par utilisateur"],["modules","Par module"]].map(([k,l])=>`<button class="btn sm ${k==="activite"?"":"ghost"}" data-tab="${k}" onclick="auditTab('${k}')">${l}</button>`).join("")}
   </div>
-  <div class="panel" style="padding:0"><div id="auditList"></div></div>`;
-  renderAudit();
+  <div class="panel" style="padding:12px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <input id="aSearch" placeholder="Rechercher (nom, objet, valeur…)" style="margin:0;max-width:230px" onkeydown="if(event.key==='Enter')auditApply()">
+    <select id="aModule" style="margin:0;max-width:190px" onchange="auditApply()"><option value="">Tous les modules</option></select>
+    <select id="aUser" style="margin:0;max-width:190px" onchange="auditApply()"><option value="">Tous les utilisateurs</option></select>
+    <select id="aKind" style="margin:0;max-width:200px" onchange="auditApply()">
+      <option value="">Tout type d'événement</option><option value="changes">Modifications (créer, modifier, valider…)</option>
+      <option value="views">Écrans consultés</option><option value="downloads">Téléchargements & exports</option>
+      <option value="denied">Accès refusés & échecs de connexion</option><option value="logins">Connexions</option></select>
+    <select id="aAction" style="margin:0;max-width:170px" onchange="auditApply()"><option value="">Toutes les actions</option></select>
+    <input id="aFrom" type="date" style="margin:0;width:auto;max-width:165px" title="Depuis" onchange="auditApply()">
+    <input id="aTo" type="date" style="margin:0;width:auto;max-width:165px" title="Jusqu'à" onchange="auditApply()">
+    <button class="btn ghost sm" onclick="auditApply()">Rechercher</button>
+    <button class="btn ghost sm" onclick="auditReset()">Réinitialiser</button>
+    <span class="right" id="aCount" style="color:var(--muted);font-size:12px"></span>
+  </div></div>
+  <div id="auditBody"></div></div>`;
+  await auditLoad();
 }
-function auditReset(){ ["aSearch","aFrom","aTo"].forEach(k=>document.getElementById(k).value="");
-  ["aAction","aUser","aObj"].forEach(k=>document.getElementById(k).value=""); renderAudit(); }
-function renderAudit(){
-  const q=(aSearch.value||"").toLowerCase(), fa=aAction.value, fu=aUser.value, fo=aObj.value, ff=aFrom.value, ft=aTo.value;
-  let rows=AUDIT_CACHE.filter(l=>{
-    if(fa&&l.action!==fa)return false;
-    if(fu&&l.userName!==fu)return false;
-    if(fo&&l.objectType!==fo)return false;
-    if(ff&&l.at.slice(0,10)<ff)return false;
-    if(ft&&l.at.slice(0,10)>ft)return false;
-    if(q){ const hay=`${esc(l.userName)} ${l.role} ${l.action} ${l.objectType} ${l.objectId} ${JSON.stringify(l.detail||"")}`.toLowerCase();
-      if(!hay.includes(q))return false; }
-    return true;
-  });
-  document.getElementById("aCount").textContent=`${rows.length} événement(s)`;
-  const el=document.getElementById("auditList");
-  if(!rows.length){ el.innerHTML='<div style="padding:20px;text-align:center;color:var(--muted)">Aucun événement.</div>'; return; }
-  el.innerHTML=rows.map(l=>{
-    const m=actionMeta(l.action), w=fmtWhen(l.at);
-    return `<div style="display:flex;gap:12px;padding:10px 14px;border-bottom:1px solid var(--border);align-items:flex-start">
-      <div style="font-size:18px;width:24px;text-align:center">${m.i}</div>
+function auditQuery(extra) {
+  const f = AUD.filters, p = new URLSearchParams();
+  for (const [k, v] of Object.entries({ ...f, ...(extra || {}) })) if (v) p.set(k, v);
+  return p.toString();
+}
+function auditReadFilters() {
+  const g = (id) => (document.getElementById(id) || {}).value || "";
+  AUD.filters = { q: g("aSearch").trim(), module: g("aModule"), userId: g("aUser"), kind: g("aKind"), action: g("aAction"), from: g("aFrom"), to: g("aTo") };
+}
+function auditApply() { auditReadFilters(); AUD.page = 1; auditLoad(); }
+function auditReset() {
+  ["aSearch","aModule","aUser","aKind","aAction","aFrom","aTo"].forEach(k => { const e = document.getElementById(k); if (e) e.value = ""; });
+  auditApply();
+}
+function auditTab(k) {
+  AUD.tab = k; AUD.page = 1;
+  document.querySelectorAll("#aTabs button").forEach(b => b.classList.toggle("ghost", b.dataset.tab !== k));
+  auditLoad();
+}
+function auditFill(sel, items, cur) {
+  const el = document.getElementById(sel); if (!el) return;
+  const first = el.options[0].outerHTML;
+  el.innerHTML = first + items.map(([v, l]) => `<option value="${esc(v)}"${v === cur ? " selected" : ""}>${esc(l)}</option>`).join("");
+}
+async function auditLoad() {
+  const body = document.getElementById("auditBody"); if (!body) return;
+  try {
+    if (AUD.tab === "activite") {
+      const d = await api("/audit/search?" + auditQuery({ page: AUD.page, limit: 100 }));
+      if (!AUD.facets) {
+        AUD.facets = d.facets;
+        auditFill("aModule", d.facets.modules.map(m => [m.key, t(m.label)]), AUD.filters.module);
+        auditFill("aUser", d.facets.users.map(u => [u.id, `${u.name || u.id}${u.role ? " (" + u.role + ")" : ""}`]), AUD.filters.userId);
+        auditFill("aAction", d.facets.actions.map(a => [a, t(actionMeta(a).l)]), AUD.filters.action);
+      }
+      document.getElementById("aCount").textContent = `${d.total} événement(s)`;
+      auditRenderList(body, d);
+    } else {
+      if (!AUD.facets) { const d0 = await api("/audit/search?limit=1"); AUD.facets = d0.facets;
+        auditFill("aModule", d0.facets.modules.map(m => [m.key, t(m.label)]), AUD.filters.module);
+        auditFill("aUser", d0.facets.users.map(u => [u.id, `${u.name || u.id}${u.role ? " (" + u.role + ")" : ""}`]), AUD.filters.userId);
+        auditFill("aAction", d0.facets.actions.map(a => [a, t(actionMeta(a).l)]), AUD.filters.action); }
+      const s = await api("/audit/stats?" + auditQuery());
+      document.getElementById("aCount").textContent = `${s.total} événement(s) depuis le ${s.from.split("-").reverse().join("/")}`;
+      if (AUD.tab === "users") auditRenderUsers(body, s); else auditRenderModules(body, s);
+    }
+  } catch (e) { body.innerHTML = `<div class="panel">${esc(e.message)}</div>`; }
+}
+function auditModTag(m) {
+  const lab = (AUD.facets && (AUD.facets.modules.find(x => x.key === m) || {}).label) || m || "Autre";
+  return `<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;line-height:18px;font-weight:600;background:${AUDIT_MODS[m] || "#94a3b8"};color:#fff">${esc(t(lab))}</span>`;
+}
+function auditRenderList(el, d) {
+  if (!d.rows.length) { el.innerHTML = '<div class="panel" style="text-align:center;color:var(--muted);padding:20px">Aucun événement.</div>'; return; }
+  const pages = Math.max(1, Math.ceil(d.total / d.limit));
+  el.innerHTML = `<div class="panel" style="padding:0">${d.rows.map((l, i) => {
+    const m = actionMeta(l.action), w = fmtWhen(l.at);
+    const extra = [l.route ? `Route : <code>${esc(l.route)}</code>` : "", l.ip ? `IP : ${esc(l.ip)}` : "",
+      l.status ? `Réponse : ${esc(l.status)}` : "", l.reqId ? `Requête : ${esc(l.reqId)}` : "", l.auto ? "Enregistré automatiquement" : ""].filter(Boolean).join(" · ");
+    return `<div style="display:flex;gap:12px;padding:10px 14px;border-bottom:1px solid var(--border);align-items:flex-start;cursor:pointer" onclick="const x=document.getElementById('aX${i}');x.style.display=x.style.display==='none'?'block':'none'">
       <div style="flex:1;min-width:0">
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <span class="tag ${m.c}">${t(m.l)}</span>
-          <b style="font-size:13px">${l.objectType}</b>
-          <span style="color:var(--muted);font-size:12px">${l.objectId||""}</span></div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          ${auditModTag(l.module || "autre")}<span class="tag ${m.c}">${t(m.l)}</span>
+          <b style="font-size:13px">${esc(t(auditObj(l.objectType)))}</b>
+          <span style="color:var(--muted);font-size:12px">${esc(l.objectId || "")}</span></div>
         <div style="margin-top:4px">${auditDetail(l.detail)}</div>
+        <div id="aX${i}" style="display:none;margin-top:6px;font-size:11px;color:var(--muted)">${extra || "-"}</div>
       </div>
       <div style="text-align:right;white-space:nowrap">
-        <div style="font-size:12px"><b>${l.userName||l.userId}</b> <span class="tag gray">${l.role||""}</span></div>
+        <div style="font-size:12px"><a href="#" onclick="event.stopPropagation();auditOnlyUser('${esc(l.userId || "")}');return false"><b>${esc(l.userName || l.userId || "")}</b></a> <span class="tag gray">${esc(l.role || "")}</span></div>
         <div style="font-size:11px;color:var(--muted)" title="${w.abs}">${w.rel} - ${w.abs}</div>
       </div></div>`;
-  }).join("");
+  }).join("")}</div>
+  <div style="display:flex;gap:8px;align-items:center;justify-content:center;margin:10px 0">
+    <button class="btn ghost sm" ${d.page <= 1 ? "disabled" : ""} onclick="AUD.page--;auditLoad()">← Plus récents</button>
+    <span style="font-size:12px;color:var(--muted)">Page ${d.page} / ${pages}</span>
+    <button class="btn ghost sm" ${d.page >= pages ? "disabled" : ""} onclick="AUD.page++;auditLoad()">Plus anciens →</button></div>`;
+}
+function auditOnlyUser(uid) {
+  const s = document.getElementById("aUser"); if (s) s.value = uid;
+  if (AUD.tab !== "activite") { AUD.tab = "activite"; document.querySelectorAll("#aTabs button").forEach(b => b.classList.toggle("ghost", b.dataset.tab !== "activite")); }
+  auditApply();
+}
+function auditOnlyModule(m) {
+  const s = document.getElementById("aModule"); if (s) s.value = m;
+  AUD.tab = "activite"; document.querySelectorAll("#aTabs button").forEach(b => b.classList.toggle("ghost", b.dataset.tab !== "activite"));
+  auditApply();
+}
+function auditRenderUsers(el, s) {
+  if (!s.users.length) { el.innerHTML = '<div class="panel" style="text-align:center;color:var(--muted);padding:20px">Aucune activité sur la période.</div>'; return; }
+  const num = (n, warn) => `<td style="text-align:right">${n ? (warn ? `<b style="color:#dc2626">${n}</b>` : n) : '<span style="color:var(--muted)">0</span>'}</td>`;
+  el.innerHTML = `<div class="panel" style="padding:0;overflow:auto"><table style="width:100%"><thead><tr>
+    <th>Utilisateur</th><th style="text-align:right">Total</th><th style="text-align:right">Modifications</th><th style="text-align:right">Écrans</th>
+    <th style="text-align:right">Téléch./exports</th><th style="text-align:right">Refus</th><th>Modules utilisés</th><th>Dernière activité</th></tr></thead><tbody>
+    ${s.users.map(u => {
+      const mods = Object.entries(u.modules).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([m, n]) => `${auditModTag(m)} <span style="font-size:11px;color:var(--muted)">${n}</span>`).join(" ");
+      const la = u.lastAction ? `${t(actionMeta(u.lastAction.action).l)} ${esc(t(auditObj(u.lastAction.objectType)))}` : "";
+      const w = u.last ? fmtWhen(u.last) : null;
+      return `<tr style="cursor:pointer" onclick="auditOnlyUser('${esc(u.userId || "")}')">
+        <td><b>${esc(u.userName || u.userId || "?")}</b> <span class="tag gray">${esc(u.role || "")}</span></td>
+        ${num(u.total)}${num(u.changes)}${num(u.views)}${num(u.downloads)}${num(u.denied, true)}
+        <td style="white-space:normal;min-width:240px;line-height:22px">${mods}</td>
+        <td style="white-space:nowrap;font-size:12px">${w ? `<span title="${w.abs}">${w.rel}</span><div style="color:var(--muted);font-size:11px">${la}</div>` : "-"}</td></tr>`;
+    }).join("")}</tbody></table></div>
+    <div class="note" style="margin-top:6px">Cliquez sur une ligne pour voir tout ce que cet utilisateur a fait.</div>`;
+}
+function auditRenderModules(el, s) {
+  if (!s.modules.length) { el.innerHTML = '<div class="panel" style="text-align:center;color:var(--muted);padding:20px">Aucune activité sur la période.</div>'; return; }
+  const max = Math.max(1, ...s.days.map(d => d.n));
+  const bars = s.days.map(d => `<div title="${d.day.split("-").reverse().join("/")} : ${d.n}" style="flex:1;min-width:4px;background:var(--brand,#10b981);opacity:.8;height:${Math.max(2, Math.round(d.n / max * 70))}px;border-radius:2px 2px 0 0"></div>`).join("");
+  el.innerHTML = `<div class="panel"><div style="font-size:12px;color:var(--muted);margin-bottom:6px">Événements par jour</div>
+    <div style="display:flex;align-items:flex-end;gap:2px;height:74px">${bars}</div></div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px">
+    ${s.modules.map(m => `<div class="panel" style="cursor:pointer;margin:0;border-top:3px solid ${AUDIT_MODS[m.key] || "#94a3b8"}" onclick="auditOnlyModule('${esc(m.key)}')">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><b>${esc(t(m.label))}</b><span style="font-size:20px;font-weight:700">${m.total}</span></div>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px">${m.users} utilisateur(s)</div>
+      <div style="font-size:12px;margin-top:6px;display:grid;grid-template-columns:1fr auto;gap:2px 8px">
+        <span>Modifications</span><b>${m.changes}</b><span>Écrans consultés</span><b>${m.views}</b>
+        <span>Téléchargements</span><b>${m.downloads}</b><span>Refus</span><b style="color:${m.denied ? "#dc2626" : "inherit"}">${m.denied}</b></div>
+    </div>`).join("")}</div>
+  <div class="note" style="margin-top:6px">Cliquez sur un module pour voir son activité détaillée.</div>`;
+}
+async function auditExport() {
+  auditReadFilters();
+  try {
+    const r = await fetch("/api/audit/export.csv?" + auditQuery(), { headers: { Authorization: "Bearer " + TOKEN } });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || ("Erreur " + r.status)); }
+    const blob = await r.blob(), a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = `journal-audit-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  } catch (e) { alert(e.message); }
+}
+/* Écran ouvert : envoyé au journal (le serveur ignore le même écran rouvert dans les 10 minutes). */
+const AUDIT_GRP_MOD = { principal:"gestion", admin:"administration", plateforme:"administration", discussion:"messagerie",
+  rh:"rh", paie:"paie", facturation:"facturation", comptabilite:"comptabilite", stock:"stock", btp:"btp", qualite:"qualite", rapports:"rapports" };
+function auditBeacon(k) {
+  try {
+    if (!TOKEN || !k || k === "none") return;
+    const it = (typeof NAV !== "undefined" ? NAV : []).find(n => n.k === k) || {};
+    const sec = String(it.sec || "");
+    const mod = /pointage/i.test(sec) ? "pointage" : /assurance/i.test(sec) ? "assurance" : (AUDIT_GRP_MOD[it.grp || "admin"] || "autre");
+    fetch("/api/audit/view", { method: "POST", keepalive: true,
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + TOKEN },
+      body: JSON.stringify({ view: k, module: mod, label: it.label || k }) }).catch(() => {});
+  } catch (e) {}
 }
 
 /* login screen is translated too */
@@ -4779,7 +4926,7 @@ async function adminHomeView(){
     <div class="panel">Chargement…</div></div>`;
   let users=[]; try{ users=await api("/users"); }catch(e){}
   let pfs=window.PFS||[]; try{ pfs=await api("/portfolios"); window.PFS=pfs; }catch(e){}
-  let auditLog=[]; try{ auditLog=await api("/audit"); }catch(e){}
+  let auditLog=[]; try{ auditLog=await api("/audit?kind=changes"); }catch(e){}
   const MODLAB={ hr:"RH", careers:"Carrière", payroll:"Paie", invoicing:"Facturation", accounting:"Comptabilité", stock:"Stock", quality:"Qualité" };
   const ALLMODS=Object.keys(MODLAB);
   const mods = (ME.tenantModules&&ME.tenantModules.length?ME.tenantModules:(ME.modules||[]));
