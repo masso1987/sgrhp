@@ -77,7 +77,7 @@ async function launchServer() {
   server = utilityProcess.fork(path.join(APP_DIR, "src", "server.js"), [], {
     serviceName: "MBOKA Mon RH — serveur", stdio: "pipe",
     env: { ...process.env, MBOKA_DESKTOP: "1", MBOKA_ROOT_DIR: ROOT, DATA_DIR: DIRS.data, UPLOADS_DIR: DIRS.uploads, PORT: String(port), HOST: "127.0.0.1",
-      NODE_ENV: "production", JWT_SECRET: secrets().jwtSecret, TRUST_PROXY: "1", MBOKA_VERSION: app.getVersion(),
+      NODE_ENV: "production", JWT_SECRET: secrets().jwtSecret, TRUST_PROXY: "1", MBOKA_VERSION: app.getVersion(), ...lanEnv(),
       DATABASE_URL: "", MSSQL_CONFIG_FILE: "", DB_CONNECT_RETRIES: "3", MSSQL_CONNECTION: (() => { const c = mssqlConfig(); return c ? JSON.stringify(c) : ""; })() },
   });
   server.stdout && server.stdout.pipe(out); server.stderr && server.stderr.pipe(out);
@@ -152,6 +152,7 @@ async function backupNow(label) {
   return dest;
 }
 async function autoBackup() {
+  if (isClient()) return;   // poste client : les sauvegardes se font sur le poste serveur
   try {
     const last = listBackups().filter(n => !n.includes("_"))[0];
     const lastAt = last ? fs.statSync(path.join(DIRS.backups, last)).mtimeMs : 0;
@@ -181,11 +182,11 @@ async function restoreBackup() {
     for (const k of ["data", "uploads"]) { fs.rmSync(DIRS[k], { recursive: true, force: true }); fs.cpSync(path.join(src, k), DIRS[k], { recursive: true }); }
     log("restauration depuis " + src);
     await startServer();
-    win.loadURL(`http://127.0.0.1:${port}/`);
+    win.loadURL(appUrl("/"));
     dialog.showMessageBox(win, { type: "info", message: "Sauvegarde restaurée." });
   } catch (e) {
     dialog.showErrorBox(APP_NAME, "Restauration impossible : " + e.message);
-    if (!server) try { await startServer(); win && win.loadURL(`http://127.0.0.1:${port}/`); } catch (x) { log("redémarrage après échec : " + x.message); }
+    if (!server) try { await startServer(); win && win.loadURL(appUrl("/")); } catch (x) { log("redémarrage après échec : " + x.message); }
   }
   finally { restarting = false; }
 }
@@ -283,7 +284,7 @@ async function applyStorage(input) {
     log("base de données : " + storageLabel(next));
   } catch (e) {
     log("changement de base échoué : " + e.message);
-    if (!recovery) { try { await startServer(); win && win.loadURL(`http://127.0.0.1:${port}/`); } catch (x) { log("redémarrage : " + x.message); } }
+    if (!recovery) { try { await startServer(); win && win.loadURL(appUrl("/")); } catch (x) { log("redémarrage : " + x.message); } }
     restarting = false;
     throw e;
   }
@@ -295,7 +296,7 @@ async function restartApp() {
   const wasRecovery = recovery; recovery = false;
   await startServer();
   if (wasRecovery) { const old = win; createWindow(); if (old) old.destroy(); }
-  else if (win) win.loadURL(`http://127.0.0.1:${port}/`);
+  else if (win) win.loadURL(appUrl("/"));
 }
 function setupStorageIpc() {
   const wrap = (fn) => async (e, ...a) => { try { return await fn(e, ...a); } catch (x) { return { ok: false, error: x.message }; } };
@@ -320,15 +321,142 @@ function serverFailReason() {
   try { const t = fs.readFileSync(path.join(DIRS.logs, "serveur.log"), "utf8").slice(-6000); const m = t.match(/Reason :([^\n]*)\n(?![\s\S]*Reason :)/); return m ? m[1].trim() : ""; } catch (e) { return ""; }
 }
 
+/* ---------------- Réseau local : poste autonome, poste serveur ou poste client ----------------
+ * reseau.json (dossier des données) : { role: "standalone" | "server" | "client", server: { port },
+ *   client: { host, port, fingerprint, pairCode, company } }.
+ *  - Poste serveur : le serveur écoute aussi en HTTPS sur le réseau local (certificat auto-signé créé ici).
+ *  - Poste client : aucun serveur ni donnée locale ; la fenêtre affiche l'application du poste serveur,
+ *    en n'acceptant QUE le certificat jumelé (code affiché sur le poste serveur). */
+const NET_FILE = path.join(ROOT, "reseau.json");
+const lanCert = () => require(path.join(APP_DIR, "src", "desktop", "lanCert"));
+function readNet() { try { const n = JSON.parse(fs.readFileSync(NET_FILE, "utf8")); return n && ["server", "client"].includes(n.role) ? n : { role: "standalone" }; } catch (e) { return { role: "standalone" }; } }
+function writeNet(n) { const tmp = NET_FILE + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(n, null, 1)); fs.renameSync(tmp, NET_FILE); }
+const isClient = () => readNet().role === "client";
+const lanPort = (n = readNet()) => Number((n.server && n.server.port) || lanCert().DEFAULT_PORT);
+/** Adresse de l'application affichée dans la fenêtre (ce PC, ou le poste serveur pour un poste client). */
+function appUrl(p = "/") { const n = readNet(); return n.role === "client" ? `https://${n.client.host}:${n.client.port}${p}` : `http://127.0.0.1:${port}${p}`; }
+const netLabel = (n = readNet()) => n.role === "server" ? `Poste serveur (port ${lanPort(n)})` : n.role === "client" ? `Poste client de ${n.client.host}:${n.client.port}${n.client.company ? " — " + n.client.company : ""}` : "Poste autonome";
+function lanEnv() {
+  const n = readNet();
+  if (n.role !== "server") return { LAN_PORT: "", LAN_CERT_FILE: "", LAN_KEY_FILE: "" };
+  const c = lanCert().ensureCert(path.join(ROOT, "reseau"));
+  return { LAN_PORT: String(lanPort(n)), LAN_CERT_FILE: c.certFile, LAN_KEY_FILE: c.keyFile, TRUST_PROXY: "0" };
+}
+async function localState() { try { return await (await fetch(`http://127.0.0.1:${port}/api/desktop/state`)).json(); } catch (e) { return null; } }
+
+/** Poste client : n'accepter pour le poste serveur que le certificat jumelé. */
+function setupPinning() {
+  const { session } = require("electron");
+  session.defaultSession.setCertificateVerifyProc((req, cb) => {
+    const n = readNet();
+    if (n.role === "client" && req.hostname === n.client.host) return cb(req.certificate && req.certificate.fingerprint === n.client.fingerprint ? 0 : -2);
+    cb(-3);
+  });
+}
+
+let netWin = null;
+function openNetWindow() {
+  if (netWin) { netWin.focus(); return; }
+  netWin = new BrowserWindow({ width: 760, height: 820, parent: win || undefined, modal: !!win, title: "Réseau local — " + APP_NAME, backgroundColor: "#f5f8f7",
+    icon: path.join(APP_DIR, "desktop-icon.png"), autoHideMenuBar: true,
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: !app.isPackaged, preload: path.join(APP_DIR, "preload.js") } });
+  netWin.setMenu(null);
+  netWin.webContents.on("will-navigate", (e) => e.preventDefault());
+  netWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  netWin.on("closed", () => { netWin = null; if (!win && !quitting) app.quit(); });
+  netWin.loadFile(path.join(APP_DIR, "src", "desktop", "ui", "reseau.html"));
+}
+const fromNetPage = (e) => { const u = (e.senderFrame && e.senderFrame.url) || ""; return u.startsWith("file:") && /reseau\.html(\?|$)/.test(u); };
+/** Changer de rôle : réservé à l'administrateur connecté dans la fenêtre principale (sauf poste client ou société pas encore configurée). */
+async function authorizeNet() {
+  if (isClient() || !server) return;
+  let token = "";
+  try { token = win ? await win.webContents.executeJavaScript("sessionStorage.getItem('t')||localStorage.getItem('t')||''") : ""; } catch (e) {}
+  const r = await fetch(`http://127.0.0.1:${port}/api/desktop/storage-auth`, { headers: token ? { authorization: "Bearer " + token } : {} });
+  if (!r.ok) throw new Error("Connectez-vous d'abord avec un compte administrateur dans la fenêtre principale.");
+}
+async function netInfo() {
+  const n = readNet(), st = server ? await localState() : null;
+  const certDir = path.join(ROOT, "reseau");
+  const pair = n.role === "server" || fs.existsSync(path.join(certDir, "certificat.pem")) ? lanCert().ensureCert(certDir).pairCode : null;
+  return { ok: true, role: n.role, label: netLabel(n), hostname: require("os").hostname(), port: lanPort(n), addresses: lanCert().addresses(), pairCode: n.role === "server" ? pair : null,
+    lan: st && st.lan, setupDone: st ? !!st.setupDone : null, client: n.role === "client" ? n.client : null, storage: storageLabel(), hasLocalData: !!localInfo() };
+}
+async function applyNet(input) {
+  const prev = readNet(), role = input.role;
+  let next, message, detail;
+  if (role === "server") {
+    const p = Number(input.port || lanCert().DEFAULT_PORT);
+    if (!(p >= 1024 && p <= 65535)) throw new Error("Port invalide (1024 à 65535).");
+    const st = server ? await localState() : null;
+    if (!st || !st.setupDone) throw new Error("Terminez d'abord l'activation de la licence et la configuration de la société sur ce PC.");
+    next = { role: "server", server: { port: p }, changedAt: new Date().toISOString() };
+    message = "Faire de ce PC le poste serveur du réseau ?";
+    detail = `Les autres PC du réseau local pourront utiliser MBOKA Mon RH avec un compte utilisateur, sur le port ${p}. Ce PC doit rester allumé avec l'application ouverte.\n` +
+      "Windows peut demander d'autoriser MBOKA Mon RH dans le pare-feu : cochez « Réseaux privés » uniquement.";
+  } else if (role === "client") {
+    const pr = await lanCert().probe(input.host, input.port, input.code);
+    if (!pr.codeOk) throw new Error(`Le code de jumelage ne correspond pas à ce poste serveur (code attendu affiché sur le poste serveur : Fichier › Réseau local…). Si le code est bien recopié, ne continuez pas : un autre appareil répond peut-être à cette adresse.`);
+    next = { role: "client", client: { host: pr.host, port: pr.port, fingerprint: pr.fingerprint, pairCode: pr.pairCode, company: pr.company && pr.company.name || null }, changedAt: new Date().toISOString() };
+    message = `Utiliser le poste serveur ${pr.host}${pr.company && pr.company.name ? " (" + pr.company.name + ")" : ""} ?`;
+    detail = "Ce PC affichera les données du poste serveur ; les utilisateurs s'y connectent avec leur compte." +
+      (localInfo() ? "\nLes données déjà présentes sur ce PC restent sur le disque, sans être utilisées ni supprimées." : "");
+  } else {
+    if (prev.role === "standalone") return { ok: true, unchanged: true };
+    next = { role: "standalone", changedAt: new Date().toISOString() };
+    message = prev.role === "server" ? "Arrêter le partage sur le réseau ?" : "Revenir à un poste autonome ?";
+    detail = prev.role === "server" ? "Les postes clients ne pourront plus se connecter." : "Ce PC utilisera de nouveau ses propres données locales.";
+  }
+  const r = await dialog.showMessageBox(netWin || win, { type: "question", buttons: ["Continuer", "Annuler"], defaultId: 0, cancelId: 1, title: "Réseau local", message, detail });
+  if (r.response !== 0) return { ok: false, canceled: true };
+  restarting = true;
+  try {
+    if (server) await stopServer();
+    writeNet(next);
+    log("réseau : " + netLabel(next));
+  } finally { restarting = false; }
+  setTimeout(() => relaunchWindow().catch(e => dialog.showErrorBox(APP_NAME, e.message)), 200);
+  return { ok: true };
+}
+/** Redémarre selon le rôle : serveur local (autonome / poste serveur) ou connexion au poste serveur (client). */
+async function relaunchWindow() {
+  if (netWin) netWin.destroy();
+  const old = win; win = null;
+  await boot();
+  if (old) old.destroy();
+  if (readNet().role === "server") {
+    const st = await localState();
+    if (st && st.lan && !st.lan.listening) dialog.showErrorBox(APP_NAME, "Poste serveur : écoute réseau impossible.\n" + (st.lan.error || ""));
+  }
+}
+function setupNetIpc() {
+  const wrap = (fn) => async (e, ...a) => { try { return await fn(e, ...a); } catch (x) { return { ok: false, error: x.message }; } };
+  ipcMain.handle("net:open", () => { openNetWindow(); return { ok: true }; });
+  ipcMain.handle("net:get", wrap(async (e) => { if (!fromNetPage(e)) throw new Error("Origine non autorisée"); return netInfo(); }));
+  ipcMain.handle("net:probe", wrap(async (e, input) => { if (!fromNetPage(e)) throw new Error("Origine non autorisée");
+    const r = await lanCert().probe(input.host, input.port, input.code); return { ok: true, ...r, fingerprint: undefined }; }));
+  ipcMain.handle("net:apply", wrap(async (e, input) => { if (!fromNetPage(e)) throw new Error("Origine non autorisée"); await authorizeNet(); return applyNet(input || {}); }));
+}
+/** Poste client : le poste serveur répond-il, avec le bon certificat ? */
+async function checkRemote() {
+  const n = readNet();
+  await lanCert().request(n.client.host, n.client.port, "/health", { fingerprint: n.client.fingerprint });
+}
+
 /* ---------------- Fenêtre et menu ---------------- */
 function menu() {
-  const go = (p) => win && win.loadURL(`http://127.0.0.1:${port}${p}`);
+  const go = (p) => win && win.loadURL(appUrl(p));
+  const client = isClient();
   return Menu.buildFromTemplate([
-    { label: "Fichier", submenu: [
+    { label: "Fichier", submenu: client ? [
+      { label: "Réseau local…", click: openNetWindow },
+      { type: "separator" }, { label: "Imprimer…", accelerator: "Ctrl+P", click: () => win && win.webContents.print() },
+      { type: "separator" }, { label: "Quitter", role: "quit" } ] : [
       { label: "Sauvegarder maintenant", click: async () => { try { const d = await backupNow("manuelle"); dialog.showMessageBox(win, { message: "Sauvegarde enregistrée :", detail: d }); } catch (e) { dialog.showErrorBox(APP_NAME, e.message); } } },
       { label: "Restaurer une sauvegarde…", click: restoreBackup },
       { label: "Ouvrir le dossier des sauvegardes", click: () => shell.openPath(DIRS.backups) },
       { label: "Base de données…", click: () => go("/desktop/stockage.html") },
+      { label: "Réseau local…", click: openNetWindow },
       { type: "separator" }, { label: "Imprimer…", accelerator: "Ctrl+P", click: () => win && win.webContents.print() },
       { type: "separator" }, { label: "Quitter", role: "quit" } ] },
     { label: "Affichage", submenu: [ { label: "Accueil", click: () => go("/") }, { role: "reload", label: "Actualiser" },
@@ -341,7 +469,7 @@ function menu() {
       { label: "Journaux", click: () => shell.openPath(DIRS.logs) },
       { type: "separator" },
       { label: "À propos", click: () => dialog.showMessageBox(win, { title: "À propos", message: APP_NAME + " " + app.getVersion(),
-        detail: "© Mboka Tech — logiciel sous licence.\nDonnées : " + ROOT + "\nBase de données : " + storageLabel() + "\nServeur de licence : " + (buildCfg.licenceServer || "-") }) } ] },
+        detail: "© Mboka Tech — logiciel sous licence.\nDonnées : " + ROOT + (client ? "\nRéseau : " + netLabel() : "\nBase de données : " + storageLabel() + "\nRéseau : " + netLabel()) + "\nServeur de licence : " + (buildCfg.licenceServer || "-") }) } ] },
   ]);
 }
 
@@ -350,7 +478,7 @@ function createWindow() {
     icon: path.join(APP_DIR, "desktop-icon.png"),
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, devTools: !app.isPackaged, preload: path.join(APP_DIR, "preload.js") } });
   Menu.setApplicationMenu(menu());
-  const local = (u) => u.startsWith(`http://127.0.0.1:${port}/`);
+  const local = (u) => u.startsWith(appUrl("/"));
   // Fenêtres d'impression/aperçu de l'application : autorisées ; liens externes : navigateur.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url === "about:blank" || local(url)) return { action: "allow", overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { sandbox: true, contextIsolation: true } } };
@@ -358,12 +486,31 @@ function createWindow() {
     return { action: "deny" };
   });
   win.webContents.on("will-navigate", (e, url) => { if (!local(url)) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); } });
+  // Poste client : poste serveur injoignable en cours de route → réessayer ou changer de poste serveur.
+  if (isClient()) win.webContents.on("did-fail-load", async (e, code, desc, url, isMain) => {
+    if (!isMain || code === -3) return;
+    const r = await dialog.showMessageBox(win, { type: "error", buttons: ["Réessayer", "Réseau local…", "Quitter"], defaultId: 0, cancelId: 2, title: APP_NAME,
+      message: "Poste serveur injoignable", detail: netLabel() + "\n" + desc });
+    if (r.response === 0) win.loadURL(appUrl("/")); else if (r.response === 1) openNetWindow(); else app.quit();
+  });
   win.once("ready-to-show", () => win.show());
-  win.on("closed", () => { win = null; });
-  win.loadURL(`http://127.0.0.1:${port}/`);
+  const w = win; win.on("closed", () => { if (win === w) win = null; });   // une fenêtre remplacée ne doit pas effacer la nouvelle
+  win.loadURL(appUrl("/"));
 }
 
 async function boot() {
+  if (isClient()) {
+    try { await checkRemote(); createWindow(); }
+    catch (e) {
+      log("poste serveur injoignable : " + e.message);
+      const r = dialog.showMessageBoxSync({ type: "error", title: APP_NAME, buttons: ["Réessayer", "Changer de poste serveur", "Quitter"], defaultId: 0, cancelId: 2,
+        message: "Poste serveur injoignable", detail: netLabel() + "\n\n" + e.message + "\n\nVérifiez que le poste serveur est allumé, que MBOKA Mon RH y est ouvert et que les deux PC sont sur le même réseau." });
+      if (r === 0) return boot();
+      if (r === 1) return openNetWindow();
+      app.quit();
+    }
+    return;
+  }
   try {
     await autoBackup();
     await startServer();
@@ -384,9 +531,11 @@ async function boot() {
 app.whenReady().then(async () => {
   try {
     ensureDirs();
-    log("démarrage " + app.getVersion() + " — données " + ROOT + " — base : " + storageLabel());
+    log("démarrage " + app.getVersion() + " — données " + ROOT + " — base : " + storageLabel() + " — réseau : " + netLabel());
     verifyIntegrity();
     setupStorageIpc();
+    setupNetIpc();
+    setupPinning();
   } catch (e) {
     log("échec du démarrage : " + e.stack);
     dialog.showErrorBox(APP_NAME, "Démarrage impossible : " + e.message);

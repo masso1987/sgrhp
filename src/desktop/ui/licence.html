@@ -16,6 +16,9 @@
     <div id="msg"></div>
   </div>
 
+  <div class="card" id="lanClient" style="display:none"><h2 style="margin-top:0">Autre PC du bureau ?</h2>
+    <p class="small">Si MBOKA Mon RH est déjà installé et activé sur un autre PC du réseau (poste serveur), ce PC peut s'y connecter sans licence ni données propres.</p>
+    <button class="sec" id="lanGo">Se connecter à un poste serveur…</button></div>
   <div class="card" id="rates" style="display:none"></div>
   <div class="card" id="relay" style="display:none"></div>
   <p class="small" id="foot"></p>
@@ -28,6 +31,7 @@ async function load() {
   $("foot").textContent = "Version " + S.version + " — serveur de licence : " + S.server;
   const needKey = ["none", "invalid", "inactive"].includes(L.state);
   $("activate").style.display = needKey || !S.setupDone ? "" : "none";
+  if (window.mbokaReseau && !S.setupDone) { $("lanClient").style.display = ""; $("lanGo").onclick = () => mbokaReseau.open(); }
   if (L.pendingKey) $("msg").innerHTML = `<div class="err">${esc(L.message || "")}</div>`;
   if (!needKey) {
     const st = $("status"); st.style.display = "";

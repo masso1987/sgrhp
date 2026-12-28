@@ -102,11 +102,60 @@ ou `MSSQL_CONFIG_FILE` (chemin d'un fichier JSON). Transfert en ligne de command
   enregistrement, document JSON) : seules les lignes modifiées sont envoyées, dans une transaction.
   Ce n'est pas un schéma relationnel destiné à être modifié à la main : ne pas éditer les tables dans SSMS
   pendant que l'application est ouverte.
-- **Un seul poste à la fois** par base : un verrou (`dbo.mboka_lease`) empêche un 2e PC d'ouvrir la même base
-  et d'écraser les données du premier. Le travail à plusieurs PC passera par un poste « serveur » sur le réseau
-  local (évolution prévue), SQL Server restant la base de ce poste.
+- **Une seule instance de l'application par base** : un verrou (`dbo.mboka_lease`) empêche un 2e PC d'ouvrir
+  la même base et d'écraser les données du premier. Pour travailler à plusieurs PC, utiliser le **réseau local**
+  (un poste serveur sur SQL Server, des postes clients) : voir « Réseau local ».
 - Le chargement initial lit toute la base : avec une base de plusieurs Go, le démarrage prend plus de temps.
 - La console système (super-administrateur, version en ligne) n'a pas d'éditeur SQL pour SQL Server.
+
+## Réseau local : plusieurs PC du bureau
+
+Plusieurs PC peuvent travailler **sur les mêmes données, en temps réel** : un PC est le **poste serveur**
+(il garde les données, fichier local ou SQL Server, et fait les sauvegardes), les autres sont des
+**postes clients** (ils affichent l'application du poste serveur ; rien n'est stocké sur eux). Chaque
+utilisateur se connecte avec son propre compte ; les droits, la licence et ses limites (nombre
+d'utilisateurs, d'employés, modules) sont ceux du poste serveur.
+
+### Mettre en place
+
+1. **Poste serveur** (le PC qui reste allumé, idéalement relié au réseau par câble) : installer, activer la
+   licence, configurer la société comme d'habitude, puis **Fichier › Réseau local…** → **Poste serveur** →
+   *Enregistrer et redémarrer* (compte administrateur requis). L'écran affiche ensuite :
+   - l'**adresse** du PC (ex. `192.168.1.10`) ou son nom, et le **port** (`47821` par défaut) ;
+   - le **code de jumelage** (ex. `779E-E838-821E`).
+2. **Chaque poste client** : installer MBOKA Mon RH (même installateur), au premier lancement cliquer
+   **Se connecter à un poste serveur…** (sur l'écran de licence ; ou **Fichier › Réseau local…** plus tard),
+   choisir **Poste client**, saisir l'adresse, le port et le code, **Vérifier**, puis *Enregistrer et redémarrer*.
+   Aucune licence n'est à activer sur un poste client.
+
+### Sécurité
+
+- Les échanges sur le réseau sont **chiffrés (HTTPS)** avec un certificat créé par le poste serveur
+  (`C:\ProgramData\MBOKA Mon RH\reseau\`). Le code de jumelage est l'empreinte de ce certificat : le poste
+  client vérifie qu'il correspond, puis **n'accepte plus que ce certificat**. Un autre appareil qui
+  prendrait l'adresse du poste serveur est refusé (« Certificat du poste serveur différent de celui jumelé »).
+- Si le poste serveur est réinstallé ou si son dossier `reseau\` est supprimé, un nouveau certificat (et un
+  nouveau code) est créé : refaire le jumelage sur chaque poste client.
+- Pare-feu : l'installateur autorise MBOKA Mon RH sur le port `47821` pour les **réseaux privés uniquement**.
+  Le réseau du bureau doit être de type « Privé » dans Windows (*Paramètres › Réseau et Internet › Propriétés*).
+  Avec un autre port, Windows demande l'autorisation au premier démarrage du partage : cocher « Réseaux privés ».
+  Règle manuelle (administrateur) :
+  ```bat
+  netsh advfirewall firewall add rule name="MBOKA Mon RH (poste serveur)" dir=in action=allow program="C:\Program Files\MBOKA Mon RH\MBOKA Mon RH.exe" protocol=TCP localport=47821 profile=private
+  ```
+- Le partage n'est jamais ouvert vers Internet : ne pas rediriger ce port sur la box ou le routeur.
+
+### Fonctionnement et limites
+
+- Le poste serveur doit être **allumé, l'application ouverte** (pas de mise en veille pendant les heures de
+  travail : *Paramètres › Système › Alimentation*). S'il s'arrête, les postes clients affichent « Poste serveur
+  injoignable » avec *Réessayer*. Donner au poste serveur une **adresse IP fixe** (réservation DHCP sur la box)
+  évite de refaire la configuration des postes clients.
+- Les sauvegardes, la base de données (fichier ou SQL Server), le relais mobile et les mises à jour des taux
+  sont gérés sur le poste serveur. Chaque PC reçoit ses propres mises à jour du programme.
+- SQL Server se combine avec le réseau local : le poste serveur utilise SQL Server, les postes clients passent
+  par lui. Plusieurs postes **serveurs** sur une même base SQL Server restent refusés (verrou), par sécurité.
+- Les impressions et téléchargements (PDF, Excel) se font sur le poste client qui les demande.
 
 ## Licence
 
@@ -194,7 +243,8 @@ et les mises à jour ne sont acceptées que si elles sont signées par « Mboka 
 ## Limites connues
 
 - Pointage mobile : par le relais, tant que ce PC est allumé, l'application ouverte et Internet disponible.
-  Le réseau local (autres PC du bureau, téléphones en Wi-Fi) viendra en option plus tard.
+  Les autres PC du bureau passent par le réseau local (poste serveur / postes clients) ; les téléphones en
+  Wi-Fi direct ne sont pas encore pris en charge (le relais reste nécessaire).
 - E-mails (notifications, mots de passe oubliés) et notifications push Firebase : Internet nécessaire.
 - Les données et les sauvegardes automatiques sont **sur ce PC** : copier régulièrement le dossier
   `sauvegardes` ailleurs ou activer la sauvegarde en ligne.

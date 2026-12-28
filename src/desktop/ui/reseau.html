@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Réseau local — MBOKA Mon RH</title>
+<!-- Ouverte par le lanceur (fichier local, sans serveur) : tout passe par window.mbokaReseau (preload). -->
+<link rel="stylesheet" href="desktop.css">
+<style>.choice{display:flex;flex-direction:column;gap:8px;margin:8px 0}.choice label{display:flex;gap:10px;align-items:flex-start;border:1px solid #d1d5db;border-radius:10px;padding:12px;font-weight:400;cursor:pointer;margin:0}
+.choice input{width:auto;margin-top:3px}.choice b{display:block}.code{font:700 26px Consolas,monospace;letter-spacing:2px;color:#065f46;background:#ecfdf5;border-radius:8px;padding:8px 14px;display:inline-block}
+.box{background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;font-size:13px;margin-top:12px}[hidden]{display:none!important}</style></head>
+<body><div class="wrap" style="margin-top:20px">
+  <div class="card">
+    <h1>Réseau local</h1>
+    <p class="sub" id="current">Chargement…</p>
+    <div class="choice">
+      <label><input type="radio" name="role" value="standalone"><span><b>Poste autonome</b><span class="small">Ce PC travaille seul avec ses propres données.</span></span></label>
+      <label><input type="radio" name="role" value="server"><span><b>Poste serveur</b><span class="small">Ce PC garde les données (fichier local ou SQL Server) et les partage avec les autres PC du réseau. Il doit rester allumé, l'application ouverte.</span></span></label>
+      <label><input type="radio" name="role" value="client"><span><b>Poste client</b><span class="small">Ce PC utilise les données du poste serveur : rien n'est stocké ici, pas de licence à activer.</span></span></label>
+    </div>
+
+    <div id="srv" hidden>
+      <h2>Poste serveur</h2>
+      <div class="row"><div><label for="port">Port réseau</label><input id="port" type="number" min="1024" max="65535"></div><div></div></div>
+      <div id="srvInfo" class="box" hidden></div>
+    </div>
+
+    <div id="cli" hidden>
+      <h2>Se connecter au poste serveur</h2>
+      <p class="small">Sur le poste serveur : <b>Fichier › Réseau local…</b> affiche son adresse et son code de jumelage.</p>
+      <div class="row"><div><label for="host">Adresse du poste serveur *</label><input id="host" placeholder="192.168.1.10 ou NOM-DU-PC"></div>
+        <div><label for="cport">Port</label><input id="cport" type="number" min="1024" max="65535"></div></div>
+      <label for="code">Code de jumelage *</label><input id="code" placeholder="XXXX-XXXX-XXXX" autocomplete="off" style="font-family:Consolas,monospace;letter-spacing:1px">
+      <button class="sec" id="probe">Vérifier</button>
+      <div id="probeRes"></div>
+    </div>
+
+    <button id="save">Enregistrer et redémarrer</button>
+    <div id="msg"></div>
+  </div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const N = window.mbokaReseau;
+const role = () => (document.querySelector("input[name=role]:checked") || {}).value;
+let info = null;
+function refresh() { $("srv").hidden = role() !== "server"; $("cli").hidden = role() !== "client"; }
+document.querySelectorAll("input[name=role]").forEach(r => r.onchange = refresh);
+function busy(btn, fn) { btn.disabled = true; return Promise.resolve(fn()).finally(() => { btn.disabled = false; }); }
+
+(async () => {
+  if (!N) { $("current").textContent = "Disponible uniquement dans l'application Windows."; $("save").remove(); return; }
+  info = await N.get();
+  if (!info.ok) { $("current").textContent = info.error; return; }
+  $("current").innerHTML = "Ce PC (" + esc(info.hostname) + ") : <b>" + esc(info.label) + "</b>";
+  document.querySelector(`input[name=role][value=${info.role}]`).checked = true;
+  $("port").value = info.port; $("cport").value = (info.client && info.client.port) || info.port;
+  if (info.client) $("host").value = info.client.host;
+  if (info.role === "server") {
+    const ips = info.addresses.map(a => `<code>${esc(a.address)}</code>`).join(" ") || "(aucune adresse réseau détectée)";
+    const st = info.lan || {};
+    $("srvInfo").innerHTML = (st.listening ? '<span class="tag g">Partage actif</span>' : `<span class="tag r">Partage inactif</span> ${esc(st.error || "")}`) +
+      `<p>Sur chaque poste client, saisir :</p><div class="kv"><div>Adresse</div><div>${ips} ou <code>${esc(info.hostname)}</code></div><div>Port</div><div><code>${esc(info.port)}</code></div></div>` +
+      `<p>Code de jumelage :</p><div class="code">${esc(info.pairCode)}</div><p class="small">Ce code identifie le certificat de ce poste serveur : un poste client refuse tout autre PC qui se ferait passer pour lui.</p>` +
+      `<p class="small">Base de données : ${esc(info.storage)}. Les sauvegardes se font sur ce PC.</p>`;
+    $("srvInfo").hidden = false;
+  }
+  if (info.role !== "server" && info.setupDone === false) {
+    document.querySelector("input[value=server]").disabled = true;
+    document.querySelector("input[value=server]").closest("label").title = "Activez la licence et configurez la société d'abord.";
+  }
+  refresh();
+})();
+
+$("probe").onclick = (e) => busy(e.target, async () => {
+  $("probeRes").innerHTML = '<p class="small">Connexion…</p>';
+  const r = await N.probe({ host: $("host").value.trim(), port: $("cport").value, code: $("code").value });
+  if (!r.ok) return $("probeRes").innerHTML = `<div class="err">${esc(r.error)}</div>`;
+  $("probeRes").innerHTML = r.codeOk
+    ? `<div class="ok">Poste serveur trouvé${r.company ? " : <b>" + esc(r.company.name) + "</b>" : ""} (version ${esc(r.version)}). Code de jumelage correct.</div>`
+    : `<div class="err">Un poste serveur répond, mais le code de jumelage ne correspond pas. Recopiez le code affiché sur le poste serveur.</div>`;
+});
+
+$("save").onclick = (e) => busy(e.target, async () => {
+  $("msg").innerHTML = "";
+  const r = await N.apply({ role: role(), port: $("port").value, host: $("host").value.trim(), code: $("code").value });
+  if (r.canceled) return;
+  if (r.unchanged) return $("msg").innerHTML = '<div class="ok">Aucun changement.</div>';
+  if (!r.ok) return $("msg").innerHTML = `<div class="err">${esc(r.error)}</div>`;
+  $("msg").innerHTML = '<div class="ok">Enregistré. Redémarrage…</div>';
+});
+</script></body></html>

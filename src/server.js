@@ -322,6 +322,8 @@ const PORT = process.env.PORT || 4000;
   if (require("./store").USE_MSSQL) { process.once("SIGTERM", shutdown); process.once("SIGINT", shutdown); }
   // Version Windows : le lanceur Electron demande un arrêt propre par message (utilityProcess).
   if (process.parentPort) process.parentPort.on("message", (m) => { if (m && m.data && m.data.type === "shutdown") shutdown(); });
+  // Version Windows « poste serveur » : écoute HTTPS supplémentaire sur le réseau local.
+  if (DESKTOP) require("./desktop/lan").listen(app);
   server.listen(PORT, process.env.HOST || undefined, () => {
     if (DESKTOP) require("./desktop").boot(Number(PORT));
     console.log(`SGRHP running on http://localhost:${PORT} - storage: ${info.backend} - chat WS /ws`);
