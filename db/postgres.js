@@ -96,6 +96,9 @@ async function init() {
 }
 
 /** Load every collection into the in-memory db object. */
+// Audit rows are append-only: ids already stored are not written again on every save.
+const savedAudit = new Set();
+
 async function load(db) {
   const { rows } = await pool.query(
     "SELECT collection, doc FROM store WHERE tenant_id = $1 ORDER BY updated_at", [TENANT]);
@@ -106,6 +109,7 @@ async function load(db) {
     if (r.collection === "settings") { db.settings = r.doc; continue; }
     if (r.collection === "platform") { db.platform = r.doc; continue; }
     (db[r.collection] = db[r.collection] || []).push(r.doc);
+    if (r.collection === "audit" && r.doc && r.doc.id) savedAudit.add(String(r.doc.id));
   }
   db.seq = seq;
   return rows.length;
@@ -114,6 +118,7 @@ async function load(db) {
 /** Persist the full working set transactionally (upsert + prune deletions). */
 async function save(db) {
   const client = await pool.connect();
+  const newAudit = [];
   try {
     await client.query("BEGIN");
     // Persist EVERY array-valued collection present in memory (not a fixed list),
@@ -126,6 +131,7 @@ async function save(db) {
       for (const item of items) {
         const id = item.id || item.key || item.code || item.category || JSON.stringify(item).slice(0, 60);
         ids.push(id);
+        if (key === "audit") { if (savedAudit.has(String(id))) continue; newAudit.push(String(id)); }
         await client.query(
           `INSERT INTO store (tenant_id, collection, id, doc, updated_at)
            VALUES ($1,$2,$3,$4, now())
@@ -156,6 +162,7 @@ async function save(db) {
         [TENANT, "platform", "_singleton", db.platform]);
     }
     await client.query("COMMIT");
+    for (const x of newAudit) savedAudit.add(x);
   } catch (e) {
     await client.query("ROLLBACK");
     throw e;

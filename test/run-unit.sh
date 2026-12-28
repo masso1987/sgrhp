@@ -4,7 +4,8 @@
 set -u
 cd "$(dirname "$0")/.."
 
-UNITS="src/payroll/engine.test.js \
+UNITS="src/audit.test.js \
+src/payroll/engine.test.js \
 src/payroll/engine.zang.test.js \
 src/payroll/engine.cible.test.js \
 src/payroll/engine.barry.test.js \
